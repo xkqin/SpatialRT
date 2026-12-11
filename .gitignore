@@ -45,6 +45,10 @@ benchmarks/results/
 spatialrt/_csrc/
 spatialrt/_bin/
 
+# Local environments and generated benchmark/video outputs
+.venv/
+outputs/
+
 # Testing & tooling
 .pytest_cache/
 .ruff_cache/

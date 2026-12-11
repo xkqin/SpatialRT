@@ -237,6 +237,20 @@ class SplitSpaceSensor:
     and OpenFlyV2, while supporting native `N_worlds x K` (`cams_per_world`) multi-agent mutual occlusion.
     """
 
+    def __new__(
+        cls,
+        cfg: SplitSpaceCameraCfg,
+        num_envs: int,
+        device: str | torch.device = "cuda:0",
+        dynamic_meshes: DynamicMeshRegistry | None = None,
+        shared_scene_tensors: dict[str, torch.Tensor] | None = None,
+    ) -> "SplitSpaceSensor":
+        if cls is SplitSpaceSensor and str(device).lower().startswith("metal"):
+            from .metal import MetalSplitSpaceSensor
+
+            return object.__new__(MetalSplitSpaceSensor)
+        return object.__new__(cls)
+
     def __init__(
         self,
         cfg: SplitSpaceCameraCfg,
@@ -633,6 +647,23 @@ class GBufferSplitSpaceSensor:
     """Mode A Live G-Buffer SplitSpace Compositor: fuses live UE 5.8.2 `(bg_rgb, bg_depth_cm)` buffers
     with `N` concurrent dynamic articulated robots & interactive items in GPU HBM.
     """
+
+    def __new__(
+        cls,
+        dynamic_meshes: DynamicMeshRegistry,
+        bg_rgb_u8: np.ndarray | torch.Tensor,
+        bg_depth_cm: np.ndarray | torch.Tensor,
+        max_envs: int,
+        fov_deg: float = 78.0,
+        exposure_scale: float = 0.96,
+        cams_per_world: int = 1,
+        device: str | torch.device = "cuda:0",
+    ) -> "GBufferSplitSpaceSensor":
+        if cls is GBufferSplitSpaceSensor and str(device).lower().startswith("metal"):
+            from .metal import MetalGBufferSplitSpaceSensor
+
+            return object.__new__(MetalGBufferSplitSpaceSensor)
+        return object.__new__(cls)
 
     def __init__(
         self,

@@ -18,6 +18,17 @@ PKG_DIR = Path(__file__).resolve().parents[1]
 REPO_CSRC = PKG_DIR.parent / "csrc" / "splitspace_kernels.cu"
 WHEEL_CSRC = PKG_DIR / "_csrc" / "splitspace_kernels.cu"
 BIN_DIR = PKG_DIR / "_bin"
+REPO_METAL_DIR = REPO_CSRC.parent
+WHEEL_METAL_DIR = PKG_DIR / "_csrc"
+
+
+def get_metal_source_dir() -> Path:
+    """Resolves the Metal host/shader sources from a checkout or installed wheel."""
+    if (REPO_METAL_DIR / "splitspace_metal.mm").exists():
+        return REPO_METAL_DIR
+    if (WHEEL_METAL_DIR / "splitspace_metal.mm").exists():
+        return WHEEL_METAL_DIR
+    raise FileNotFoundError(f"Could not locate Metal sources in {REPO_METAL_DIR} or {WHEEL_METAL_DIR}")
 
 
 def get_cuda_source_path() -> Path:
@@ -142,17 +153,74 @@ def ensure_spatialrt_cuda_lib(device: str | Any = "cuda:0", force_recompile: boo
     return _stage_local_tmp(out_lib, f"{arch}_{src_hash}")
 
 
+def ensure_spatialrt_metal_lib(force_recompile: bool = False) -> Path:
+    """Builds and returns the native Metal backend; shaders compile through Metal.framework at runtime."""
+    if platform.system() != "Darwin":
+        raise RuntimeError("The SpatialRT Metal backend is available only on macOS.")
+    source_dir = get_metal_source_dir()
+    host_src = source_dir / "splitspace_metal.mm"
+    shader_src = source_dir / "splitspace_kernels.metal"
+    header_src = source_dir / "splitspace_metal.h"
+    src_hash = hashlib.sha256(
+        host_src.read_bytes() + shader_src.read_bytes() + header_src.read_bytes()
+    ).hexdigest()[:12]
+
+    prebuilt = BIN_DIR / "libspatialrt_metal.dylib"
+    if prebuilt.exists() and not force_recompile:
+        return prebuilt
+    build_dir = Path(os.environ.get("SPATIALRT_METAL_BUILD_DIR", PKG_DIR / "build" / "metal"))
+    build_dir.mkdir(parents=True, exist_ok=True)
+    out_lib = build_dir / f"libspatialrt_metal_{src_hash}.dylib"
+    if out_lib.exists() and not force_recompile:
+        return out_lib
+
+    compiler = shutil.which("clang++")
+    if compiler is None:
+        raise RuntimeError("Could not find clang++. Install Xcode Command Line Tools to build the Metal backend.")
+    tmp_lib = out_lib.with_name(f"{out_lib.stem}.tmp.{os.getpid()}.dylib")
+    cmd = [
+        compiler,
+        "-std=c++17",
+        "-O3",
+        "-fobjc-arc",
+        "-fPIC",
+        "-shared",
+        "-DSPATIALRT_EXPORTS=1",
+        str(host_src),
+        "-framework",
+        "Foundation",
+        "-framework",
+        "Metal",
+        "-o",
+        str(tmp_lib),
+    ]
+    subprocess.run(cmd, check=True)
+    tmp_lib.replace(out_lib)
+    return out_lib
+
+
 def get_runtime_diagnostics() -> dict[str, Any]:
     """Collects environment, CUDA toolkit, and GPU architecture diagnostics for `spatialrt info`."""
     info: dict[str, Any] = {
         "python": sys.version.split()[0],
         "platform": platform.platform(),
-        "cuda_source": str(get_cuda_source_path()),
+        "cuda_source": None,
         "nvcc_path": find_nvcc(),
         "torch_available": False,
         "cuda_available": False,
         "gpus": [],
+        "metal_supported": platform.system() == "Darwin",
+        "metal_source": None,
     }
+    try:
+        info["cuda_source"] = str(get_cuda_source_path())
+    except FileNotFoundError:
+        pass
+    if platform.system() == "Darwin":
+        try:
+            info["metal_source"] = str(get_metal_source_dir() / "splitspace_kernels.metal")
+        except FileNotFoundError:
+            info["metal_supported"] = False
     try:
         import torch
 

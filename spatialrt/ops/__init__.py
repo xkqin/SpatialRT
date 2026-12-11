@@ -8,6 +8,7 @@ from typing import Any
 
 _LAZY_OPS: dict[str, tuple[str, str]] = {
     "ensure_spatialrt_cuda_lib": (".compiler", "ensure_spatialrt_cuda_lib"),
+    "ensure_spatialrt_metal_lib": (".compiler", "ensure_spatialrt_metal_lib"),
     "find_nvcc": (".compiler", "find_nvcc"),
     "get_runtime_diagnostics": (".compiler", "get_runtime_diagnostics"),
     "ESDFCollider": (".esdf", "ESDFCollider"),
@@ -15,6 +16,8 @@ _LAZY_OPS: dict[str, tuple[str, str]] = {
     "SplitSpaceCameraCfg": (".splitspace", "SplitSpaceCameraCfg"),
     "SplitSpaceSensor": (".splitspace", "SplitSpaceSensor"),
     "GBufferSplitSpaceSensor": (".splitspace", "GBufferSplitSpaceSensor"),
+    "MetalSplitSpaceSensor": (".metal", "MetalSplitSpaceSensor"),
+    "MetalGBufferSplitSpaceSensor": (".metal", "MetalGBufferSplitSpaceSensor"),
     "RoboLabCameraCfg": (".splitspace", "RoboLabCameraCfg"),
     "RoboLabCudaCamera": (".splitspace", "RoboLabCudaCamera"),
 }

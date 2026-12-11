@@ -22,11 +22,18 @@ def _cmd_info(_args: argparse.Namespace) -> int:
 
 
 def _cmd_compile(args: argparse.Namespace) -> int:
-    from .ops.compiler import ensure_spatialrt_cuda_lib
+    if str(args.device).lower().startswith("metal"):
+        from .ops.compiler import ensure_spatialrt_metal_lib
 
-    t0 = time.perf_counter()
-    so_path = ensure_spatialrt_cuda_lib(device=args.device, force_recompile=args.force)
-    print(f"[SpatialRT] Compiled & staged SplitSpace CUDA library in {time.perf_counter() - t0:.2f}s -> {so_path}")
+        t0 = time.perf_counter()
+        so_path = ensure_spatialrt_metal_lib(force_recompile=args.force)
+        print(f"[SpatialRT] Compiled SplitSpace Metal library in {time.perf_counter() - t0:.2f}s -> {so_path}")
+    else:
+        from .ops.compiler import ensure_spatialrt_cuda_lib
+
+        t0 = time.perf_counter()
+        so_path = ensure_spatialrt_cuda_lib(device=args.device, force_recompile=args.force)
+        print(f"[SpatialRT] Compiled & staged SplitSpace CUDA library in {time.perf_counter() - t0:.2f}s -> {so_path}")
     return 0
 
 
@@ -96,7 +103,7 @@ def main() -> int:
 
     sub.add_parser("info", help="Print SpatialRT version, CUDA compiler, and GPU diagnostics")
 
-    p_comp = sub.add_parser("compile", help="Ahead-of-time compile SplitSpace CUDA library for active GPU")
+    p_comp = sub.add_parser("compile", help="Compile the SplitSpace CUDA or Metal native library")
     p_comp.add_argument("--device", default="cuda:0")
     p_comp.add_argument("--force", action="store_true")
 

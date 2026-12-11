@@ -1,40 +1,60 @@
 cmake_minimum_required(VERSION 3.18)
 
-# Default to NVIDIA Ampere (A100/A800/3090), Ada Lovelace (4090/L40S), and Hopper (H100/H800/H20)
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES "80;86;89;90")
-endif()
-
-project(spatialrt LANGUAGES CXX CUDA)
-
+project(spatialrt LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CUDA_STANDARD 17)
-set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-add_library(spatialrt_cuda SHARED
-  csrc/splitspace_kernels.cu
-)
-
-target_include_directories(spatialrt_cuda PUBLIC
-  ${CMAKE_CURRENT_SOURCE_DIR}/csrc
-)
-
-target_compile_definitions(spatialrt_cuda PRIVATE SPATIALRT_EXPORTS=1)
-
-target_compile_options(spatialrt_cuda PRIVATE
-  $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math -O3>
-)
-
-if(UNIX)
+if(APPLE)
+  enable_language(OBJCXX)
+  add_library(spatialrt_metal SHARED
+    csrc/splitspace_metal.mm
+  )
+  target_include_directories(spatialrt_metal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/csrc
+  )
+  target_compile_options(spatialrt_metal PRIVATE -fobjc-arc -O3)
+  target_link_libraries(spatialrt_metal PRIVATE
+    "-framework Foundation"
+    "-framework Metal"
+  )
+  set_target_properties(spatialrt_metal PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    OUTPUT_NAME "spatialrt_metal"
+  )
+  install(TARGETS spatialrt_metal
+    LIBRARY DESTINATION spatialrt/_bin
+  )
+  install(FILES
+    csrc/splitspace_kernels.metal
+    csrc/splitspace_metal.h
+    csrc/splitspace_metal.mm
+    DESTINATION spatialrt/_csrc
+  )
+else()
+  enable_language(CUDA)
+  # Default to NVIDIA Ampere, Ada Lovelace, and Hopper.
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES "80;86;89;90")
+  endif()
+  set(CMAKE_CUDA_STANDARD 17)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  add_library(spatialrt_cuda SHARED
+    csrc/splitspace_kernels.cu
+  )
+  target_include_directories(spatialrt_cuda PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/csrc
+  )
+  target_compile_definitions(spatialrt_cuda PRIVATE SPATIALRT_EXPORTS=1)
+  target_compile_options(spatialrt_cuda PRIVATE
+    $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math -O3>
+  )
   set_target_properties(spatialrt_cuda PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CUDA_RUNTIME_LIBRARY Static
     OUTPUT_NAME "spatialrt_cuda"
   )
+  install(TARGETS spatialrt_cuda
+    LIBRARY DESTINATION spatialrt/_bin
+    RUNTIME DESTINATION spatialrt/_bin
+  )
 endif()
-
-install(TARGETS spatialrt_cuda
-  LIBRARY DESTINATION spatialrt/_bin
-  RUNTIME DESTINATION spatialrt/_bin
-)

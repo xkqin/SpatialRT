@@ -1,16 +1,17 @@
 # Copyright 2026 The SpatialRT Team. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""MuJoCo (`mujoco>=3.1`) & MJX Drop-In Pure-CUDA SplitSpace RGB-D Adapter.
+"""MuJoCo (`mujoco>=3.1`) CPU/Metal and MJX/CUDA SplitSpace RGB-D adapter.
 
-Extracts articulated robot links & dynamic object geoms (`mjGEOM_MESH`, `mjGEOM_BOX`,
-`mjGEOM_CYLINDER`, `mjGEOM_CAPSULE`, `mjGEOM_SPHERE`) directly from `mjModel`, and renders
-batched `(N, H, W, 4)` FP16 RGB-D observations directly from `mjData.xpos / mjData.xquat`
-(or vectorized MJX `dx.xpos / dx.xquat` GPU tensors) without EGL/OSMesa/OpenGL contexts.
+Extracts articulated robot links and dynamic object geoms directly from `mjModel`.
+On macOS, `device="metal"` (or the default `device="auto"`) keeps MuJoCo physics on
+CPU and renders `mjData.xpos / mjData.xquat` with native Metal compute. CUDA remains
+available for MuJoCo/MJX on NVIDIA systems. No EGL/OSMesa/OpenGL context is used.
 """
 
 from __future__ import annotations
 
 import math
+import platform
 from pathlib import Path
 from typing import Any
 
@@ -167,7 +168,8 @@ class MuJoCoSplitSpaceBridge:
         self.sensor = sensor
         self.body_ids = body_ids
         self.mount_body_id = mount_body_id
-        self.dev = torch.device(device)
+        self.backend = getattr(sensor, "backend", "cuda")
+        self.dev = sensor.dev
         self._body_idx_t = torch.tensor(body_ids, dtype=torch.long, device=self.dev)
 
     def render_mjdata_batch(
@@ -212,6 +214,13 @@ class MuJoCoSplitSpaceBridge:
             dynamic_link_states_w=dyn_states,
         )
 
+    render = render_mjdata_batch
+
+    def close(self) -> None:
+        close_fn = getattr(self.sensor, "close", None)
+        if close_fn is not None:
+            close_fn()
+
 
 def attach_spatialrt_to_mujoco(
     mj_model: Any,
@@ -224,17 +233,30 @@ def attach_spatialrt_to_mujoco(
     offset_pos: tuple[float, float, float] = (0.0, 0.0, 0.0),
     offset_quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0),
     convention: str = "ros",
-    device: str | torch.device = "cuda:0",
+    device: str | torch.device = "auto",
 ) -> MuJoCoSplitSpaceBridge:
-    """Two-line helper attaching pure-CUDA SplitSpace RGB-D rendering to any MuJoCo / MJX `mjModel`."""
+    """Attaches SplitSpace to MuJoCo; on macOS `auto` selects Metal with CPU physics.
+
+    Args are unchanged apart from `device`: use `auto` (Metal on macOS, CUDA elsewhere),
+    `metal`, or an explicit CUDA device. Metal accepts CPU `mjData` and batches thereof;
+    MJX GPU arrays remain a CUDA-only path.
+    """
     import mujoco
+
+    requested_device = str(device).lower()
+    if requested_device == "auto":
+        requested_device = "metal" if platform.system() == "Darwin" else "cuda:0"
+    is_metal = requested_device.startswith("metal")
+    if is_metal and platform.system() != "Darwin":
+        raise RuntimeError("device='metal' requires macOS; use device='cuda:0' for MuJoCo on Linux/Windows.")
 
     reg, body_ids = extract_mujoco_dynamic_meshes(mj_model)
     mount_id = None
     if mount_body_name is not None:
         mid = mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_BODY, mount_body_name)
-        if mid >= 0:
-            mount_id = int(mid)
+        if mid < 0:
+            raise ValueError(f"MuJoCo mount body {mount_body_name!r} does not exist.")
+        mount_id = int(mid)
 
     cfg = SplitSpaceCameraCfg(
         capsule_path=capsule_path,
@@ -245,5 +267,5 @@ def attach_spatialrt_to_mujoco(
         offset_quat_wxyz=offset_quat_wxyz,
         convention=convention,
     )
-    sensor = SplitSpaceSensor(cfg=cfg, num_envs=num_envs, device=device, dynamic_meshes=reg)
-    return MuJoCoSplitSpaceBridge(sensor=sensor, body_ids=body_ids, mount_body_id=mount_id, device=device)
+    sensor = SplitSpaceSensor(cfg=cfg, num_envs=num_envs, device=requested_device, dynamic_meshes=reg)
+    return MuJoCoSplitSpaceBridge(sensor=sensor, body_ids=body_ids, mount_body_id=mount_id, device=requested_device)

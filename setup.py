@@ -24,11 +24,17 @@ from setuptools import find_packages, setup
 from setuptools.command.build_py import build_py
 
 ROOT_DIR = Path(__file__).resolve().parent
-KERNEL_SOURCES = ("splitspace_kernels.cu", "splitspace_kernels.h")
+KERNEL_SOURCES = (
+    "splitspace_kernels.cu",
+    "splitspace_kernels.h",
+    "splitspace_kernels.metal",
+    "splitspace_metal.h",
+    "splitspace_metal.mm",
+)
 
 
 class BuildPyWithKernels(build_py):
-    """Copies the CUDA kernel source from `csrc/` into the built package (`spatialrt/_csrc/`)."""
+    """Copies CUDA and Metal sources into the built package (`spatialrt/_csrc/`)."""
 
     def run(self) -> None:
         super().run()
