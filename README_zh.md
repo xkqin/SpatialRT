@@ -8,7 +8,7 @@
 <p align="center"><b>无需图形管线、百万帧级的逼真具身交互引擎</b></p>
 
 <p align="center">
-🌐&nbsp;<a href="https://spatialrt.com">网站</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">论文</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">文档</a> &nbsp;&nbsp; 🚀&nbsp;<a href="docs/quickstart.md">快速上手</a> &nbsp;&nbsp; 🧩&nbsp;<a href="docs/adapters.md">仿真器适配</a> &nbsp;&nbsp; 🧪&nbsp;<a href="examples/README.md">示例</a> &nbsp;&nbsp; 🌍&nbsp;<a href="README.md">English</a>
+🌐&nbsp;<a href="https://spatialrt.com">网站</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">论文</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">文档</a> &nbsp;&nbsp; 🚀&nbsp;<a href="docs/quickstart.md">快速上手</a> &nbsp;&nbsp; 🧩&nbsp;<a href="docs/adapters.md">仿真器适配</a> &nbsp;&nbsp; 🧪&nbsp;<a href="scripts/examples/README.md">示例</a> &nbsp;&nbsp; 🌍&nbsp;<a href="README.md">English</a>
 </p>
 
 ## 🔥 最新动态
@@ -38,7 +38,7 @@ SpatialRT 把成千上万个并行世界的物理状态直接变成逼真的 RGB
 
 | 仿真器 | 入口 |
 | :--- | :--- |
-| 🦿 MuJoCo / MJX（演示） | [`examples/mujoco_demo.py`](examples/mujoco_demo.py) |
+| 🦿 MuJoCo / MJX（演示） | [`scripts/examples/mujoco_demo.py`](scripts/examples/mujoco_demo.py) |
 | 🧱 其他任何能以张量给出连杆位姿的物理引擎 | `SplitSpaceSensor` |
 
 各自的参数和启动选项见[仿真器适配](docs/adapters.md)。
@@ -46,23 +46,22 @@ SpatialRT 把成千上万个并行世界的物理状态直接变成逼真的 RGB
 ## 📦 安装
 
 ```bash
-git clone https://github.com/xkqin/SpatialRT.git
-cd SpatialRT
-pip install -e .
-
+uv pip install spatialrt
 spatialrt info                        # 查看 GPU 和 nvcc
 spatialrt smoke-test --num-envs 1024  # 烘焙示例场景，渲染 1,024 个世界并测速
 ```
 
-CUDA kernel 在第一次调用时按你的 GPU 自动编译。集群节点没有 `nvcc`、要用 Docker 或 CMake 构建，见[安装](docs/installation.md)。
+开发时先克隆仓库并运行 `uv sync`，之后可通过 `uv run spatialrt ...` 执行命令。
+
+CUDA kernel 在第一次调用时按你的 GPU 自动编译。集群节点没有 `nvcc` 时的 CMake 构建方法见[安装](docs/installation.md)。
 
 ## 🔌 一行接入现有 MuJoCo 任务
 
-`attach_spatialrt_to_mujoco`（演示专用桥接，位于 [`examples/mujoco_demo.py`](examples/mujoco_demo.py)，在仓库根目录用 `PYTHONPATH=.` 运行）直接从 `mjModel` 读取动态几何体，用 `mjData.xpos / mjData.xquat` 批量渲染 RGB-D，不需要 OpenGL 或 EGL 上下文：
+`attach_spatialrt_to_mujoco`（演示专用桥接，位于 [`scripts/examples/mujoco_demo.py`](scripts/examples/mujoco_demo.py)）直接从 `mjModel` 读取动态几何体，用 `mjData.xpos / mjData.xquat` 批量渲染 RGB-D，不需要 OpenGL 或 EGL 上下文：
 
 ```python
 import mujoco
-from examples.mujoco_demo import attach_spatialrt_to_mujoco
+from scripts.examples.mujoco_demo import attach_spatialrt_to_mujoco
 from spatialrt import build_demo_arena_capsule
 
 mj_model = mujoco.MjModel.from_xml_path("franka_tabletop.xml")
@@ -84,11 +83,11 @@ rgbd_batch = bridge.render_mjdata_batch(mj_datas)  # [256, 128, 128, 4] FP16 RGB
 - 🧊 [场景胶囊](docs/scene_capsules.md)
 - 🏙️ [SpatialWorld-Bench](docs/spatialworld_bench.md)
 - 🏗️ [架构](docs/architecture.md)
-- 🧪 [示例](examples/README.md)
+- 🧪 [示例](scripts/examples/README.md)
 
 ## 🤝 参与贡献
 
-🙌 欢迎新的场景烘焙器、测速脚本和修复，也欢迎把 SplitSpace 移植到其他 GPU（AMD、Intel、Apple 芯片、国产加速卡）。目录结构和提交方式见[贡献指南](.github/CONTRIBUTING.md)。
+🙌 欢迎新的场景烘焙器、测速脚本和修复，也欢迎把 SplitSpace 移植到其他 GPU（AMD、Intel、Apple 芯片、国产加速卡）。提交 Pull Request 时请说明改动内容和验证方式。
 
 🐛 问题和 bug 请提 [GitHub Issues](https://github.com/xkqin/SpatialRT/issues)。
 

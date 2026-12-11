@@ -46,10 +46,10 @@ rgbd_f16 = sensor.render_from_isaac_states(cam_pos, cam_quat, dynamic_link_state
 clearance_m = sensor.query_esdf_clearance_m(cam_pos)                                              # distance to the nearest obstacle
 ```
 
-The same steps, plus a throughput sweep from 64 to 4,096 worlds, are in [`examples/quickstart.py`](../examples/quickstart.py):
+The same steps, plus a throughput sweep from 64 to 4,096 worlds, are in [`scripts/examples/quickstart.py`](../scripts/examples/quickstart.py):
 
 ```bash
-python examples/quickstart.py
+uv run python -m scripts.examples.quickstart
 ```
 
 ## 3. Next steps
@@ -58,4 +58,4 @@ python examples/quickstart.py
 - Bake your own scene: [Scene Capsules](scene_capsules.md)
 - Test policies on changed worlds: [SpatialWorld-Bench](spatialworld_bench.md)
 - See how the operator works: [Architecture](architecture.md)
-- More scripts: [Examples](../examples/README.md)
+- More scripts: [Examples](../scripts/examples/README.md)

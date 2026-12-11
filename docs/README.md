@@ -4,7 +4,7 @@ SpatialRT renders photorealistic RGB-D for embodied AI without a graphics pipeli
 
 ## Getting started
 
-- [Installation](installation.md): pip, CMake, Docker, clusters without `nvcc`
+- [Installation](installation.md): uv, pip, CMake, clusters without `nvcc`
 - [Quickstart](quickstart.md): your first batch of frames in Python
 
 ## User guide
@@ -16,8 +16,8 @@ SpatialRT renders photorealistic RGB-D for embodied AI without a graphics pipeli
 ## Design
 
 - [Architecture](architecture.md): how SplitSpace splits a frame, the four kernels, and the code layout
+- [Releasing](releasing.md): reproducible uv builds and PyPI Trusted Publishing
 
 ## More
 
-- [Examples](../examples/README.md)
-- [Contributing](../.github/CONTRIBUTING.md)
+- [Examples](../scripts/examples/README.md)

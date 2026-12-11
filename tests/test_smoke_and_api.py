@@ -4,9 +4,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -50,20 +50,19 @@ class TestSpatialRTCoreCPU(unittest.TestCase):
         self.assertEqual(rb["rolled_back_mutations"], 3)
         self.assertEqual(len(mut.history), 0)
 
-    def test_cuda_source_files_bundled(self) -> None:
-        repo_root = Path(spatialrt.__file__).resolve().parents[1]
-        cu_file = repo_root / "csrc" / "splitspace_kernels.cu"
-        h_file = repo_root / "csrc" / "splitspace_kernels.h"
-        self.assertTrue(cu_file.exists())
-        self.assertTrue(h_file.exists())
-        cu_text = cu_file.read_text(encoding="utf-8")
-        h_text = h_file.read_text(encoding="utf-8")
-        py_text = (repo_root / "spatialrt" / "ops" / "splitspace.py").read_text(encoding="utf-8")
+    def test_native_sources_and_sensor_modules_are_packaged(self) -> None:
+        from importlib.resources import files
+
+        from spatialrt.sensors.constants import CUDA_MAX_GRID_Y, MAX_TILE_TRIS
+
+        native_dir = files("spatialrt").joinpath("_csrc")
+        cu_text = native_dir.joinpath("splitspace_kernels.cu").read_text(encoding="utf-8")
+        h_text = native_dir.joinpath("splitspace_kernels.h").read_text(encoding="utf-8")
         self.assertIn("spatialrt_cuda_render_lightfield_batch", cu_text)
         self.assertIn("spatialrt_cuda_render_gbuffer_batch", cu_text)
         self.assertIn("#define SPATIALRT_MAX_TILE_TRIS 4096", h_text)
-        self.assertIn("MAX_TILE_TRIS = 4096", py_text)
-        self.assertIn("CUDA_MAX_GRID_Y = 65535", py_text)
+        self.assertEqual(MAX_TILE_TRIS, 4096)
+        self.assertEqual(CUDA_MAX_GRID_Y, 65535)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,0 @@
-include LICENSE README.md CMakeLists.txt
-graft csrc
-global-exclude *.so *.dll *.o *.obj __pycache__ *.py[cod]

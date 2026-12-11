@@ -8,7 +8,7 @@
 <p align="center"><b>Photorealistic embodied interaction at a million FPS, without a graphics pipeline</b></p>
 
 <p align="center">
-🌐&nbsp;<a href="https://spatialrt.com">Website</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">Paper</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">Documentation</a> &nbsp;&nbsp; 🚀&nbsp;<a href="docs/quickstart.md">Quickstart</a> &nbsp;&nbsp; 🧩&nbsp;<a href="docs/adapters.md">Simulator Adapters</a> &nbsp;&nbsp; 🧪&nbsp;<a href="examples/README.md">Examples</a> &nbsp;&nbsp; 🌏&nbsp;<a href="README_zh.md">简体中文</a>
+🌐&nbsp;<a href="https://spatialrt.com">Website</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">Paper</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">Documentation</a> &nbsp;&nbsp; 🚀&nbsp;<a href="docs/quickstart.md">Quickstart</a> &nbsp;&nbsp; 🧩&nbsp;<a href="docs/adapters.md">Simulator Adapters</a> &nbsp;&nbsp; 🧪&nbsp;<a href="scripts/examples/README.md">Examples</a> &nbsp;&nbsp; 🌏&nbsp;<a href="README_zh.md">简体中文</a>
 </p>
 
 ## 🔥 Latest news
@@ -38,7 +38,7 @@ Physics engines already step thousands of worlds on one GPU; the cameras are wha
 
 | Simulator | Entry point |
 | :--- | :--- |
-| 🦿 MuJoCo / MJX (demo) | [`examples/mujoco_demo.py`](examples/mujoco_demo.py) |
+| 🦿 MuJoCo / MJX (demo) | [`scripts/examples/mujoco_demo.py`](scripts/examples/mujoco_demo.py) |
 | 🧱 Any physics engine that gives link poses as a tensor | `SplitSpaceSensor` |
 
 Options and launch flags for each are in [Simulator Adapters](docs/adapters.md).
@@ -46,23 +46,22 @@ Options and launch flags for each are in [Simulator Adapters](docs/adapters.md).
 ## 📦 Install
 
 ```bash
-git clone https://github.com/xkqin/SpatialRT.git
-cd SpatialRT
-pip install -e .
-
+uv pip install spatialrt
 spatialrt info                        # GPUs and nvcc
 spatialrt smoke-test --num-envs 1024  # bake a demo scene, render 1,024 worlds, print FPS
 ```
 
-The kernels compile for your GPU on first use. For clusters without `nvcc`, Docker and CMake builds, see [Installation](docs/installation.md).
+For development, clone the repository and run `uv sync`; commands can then use `uv run spatialrt ...`.
+
+The kernels compile for your GPU on first use. For clusters without `nvcc`, see the CMake instructions in [Installation](docs/installation.md).
 
 ## 🔌 One line in an existing MuJoCo task
 
-`attach_spatialrt_to_mujoco` (a demo-only bridge in [`examples/mujoco_demo.py`](examples/mujoco_demo.py), run from the repository root with `PYTHONPATH=.`) reads the dynamic geoms from `mjModel` and renders batched RGB-D from `mjData.xpos / mjData.xquat`, with no OpenGL or EGL context:
+`attach_spatialrt_to_mujoco` (a demo-only bridge in [`scripts/examples/mujoco_demo.py`](scripts/examples/mujoco_demo.py)) reads the dynamic geoms from `mjModel` and renders batched RGB-D from `mjData.xpos / mjData.xquat`, with no OpenGL or EGL context:
 
 ```python
 import mujoco
-from examples.mujoco_demo import attach_spatialrt_to_mujoco
+from scripts.examples.mujoco_demo import attach_spatialrt_to_mujoco
 from spatialrt import build_demo_arena_capsule
 
 mj_model = mujoco.MjModel.from_xml_path("franka_tabletop.xml")
@@ -84,11 +83,11 @@ rgbd_batch = bridge.render_mjdata_batch(mj_datas)  # [256, 128, 128, 4] FP16 RGB
 - 🧊 [Scene Capsules](docs/scene_capsules.md)
 - 🏙️ [SpatialWorld-Bench](docs/spatialworld_bench.md)
 - 🏗️ [Architecture](docs/architecture.md)
-- 🧪 [Examples](examples/README.md)
+- 🧪 [Examples](scripts/examples/README.md)
 
 ## 🤝 Contributing
 
-🙌 New scene bakers, benchmarks and fixes are all welcome, and so are ports of SplitSpace to other GPUs (AMD, Intel, Apple silicon, China-made accelerators). The [contributing guide](.github/CONTRIBUTING.md) explains the layout and how to send a change.
+🙌 New scene bakers, benchmarks and fixes are all welcome, and so are ports of SplitSpace to other GPUs (AMD, Intel, Apple silicon, China-made accelerators). Please open a pull request with a description of the change and its verification.
 
 🐛 Questions and bug reports go to [GitHub Issues](https://github.com/xkqin/SpatialRT/issues).
 

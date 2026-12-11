@@ -9,7 +9,7 @@ There is no scene graph, no draw call and no graphics API: the whole frame is co
 
 ## The SplitSpace operator
 
-Source: [`csrc/splitspace_kernels.cu`](../csrc/splitspace_kernels.cu) (ABI in [`csrc/splitspace_kernels.h`](../csrc/splitspace_kernels.h)). Each step runs four kernels:
+Source: [`src/spatialrt/_csrc/splitspace_kernels.cu`](../src/spatialrt/_csrc/splitspace_kernels.cu) (ABI in [`src/spatialrt/_csrc/splitspace_kernels.h`](../src/spatialrt/_csrc/splitspace_kernels.h)). Each step runs four kernels:
 
 | Kernel | Grid × block | What it does |
 | :--- | :--- | :--- |
@@ -24,19 +24,24 @@ Source: [`csrc/splitspace_kernels.cu`](../csrc/splitspace_kernels.cu) (ABI in [`
 
 ```text
 SpatialRT/
-├── csrc/                  # the CUDA operator, the only copy of the kernel source
-│   ├── splitspace_kernels.cu / .h
-│   └── torch_bindings.cpp # optional ahead-of-time PyTorch extension (spatialrt._C)
-├── spatialrt/             # Python package
-│   ├── ops/               # kernel loader and JIT compiler, SplitSpaceSensor, ESDFCollider
+├── src/spatialrt/
+│   ├── _csrc/             # packaged CUDA and Metal sources; the only native source copy
+│   ├── sensors/
+│   │   ├── config.py      # camera configuration and shared data
+│   │   ├── geometry.py    # DynamicMeshRegistry
+│   │   ├── transforms.py  # quaternion operations
+│   │   ├── lightfield.py  # standalone CUDA sensor
+│   │   ├── gbuffer.py     # CUDA G-buffer compositor
+│   │   └── metal.py       # native Metal implementations
+│   ├── ops/               # native compiler/loader and ESDFCollider
 │   ├── baker/             # capsule bakers: meshes on any CUDA GPU
 │   ├── world/             # SceneCapsule loader and checks, WorldMutator
 │   └── cli.py             # spatialrt info | compile | inspect | smoke-test
-├── examples/              # runnable scripts; mujoco_demo.py is a demo-only MuJoCo bridge
-├── benchmarks/            # throughput and 3D-ESDF benchmarks
+├── scripts/
+│   ├── examples/          # runnable examples; mujoco_demo.py is a demo-only MuJoCo bridge
+│   └── benchmarks/        # throughput and 3D-ESDF benchmarks
 ├── tests/
-├── docs/
-└── docker/
+└── docs/
 ```
 
-At runtime `spatialrt.ops.compiler` looks for a prebuilt library in `spatialrt/_bin/` first, then for a cached build in `$SPATIALRT_CACHE_DIR`, and otherwise compiles `csrc/splitspace_kernels.cu` with `nvcc` for the GPU in use. Wheels carry a copy of the kernel source in `spatialrt/_csrc/`, made at build time from `csrc/`.
+At runtime `spatialrt.ops.compiler` looks for a prebuilt library in `spatialrt/_bin/` first, then for a cached build in `$SPATIALRT_CACHE_DIR`, and otherwise compiles the packaged `spatialrt/_csrc/splitspace_kernels.cu` with `nvcc` for the GPU in use. Editable installs and wheels use the same native source path, so packaging no longer copies sources between directories.

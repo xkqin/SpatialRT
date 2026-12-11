@@ -4,13 +4,13 @@ SpatialRT decouples **contact dynamics** (computed by your preferred physics sol
 
 ---
 
-## 1. MuJoCo / MJX Demo (`examples/mujoco_demo.py`)
+## 1. MuJoCo / MJX Demo (`scripts/examples/mujoco_demo.py`)
 
-The `spatialrt` package is simulator-agnostic: it takes camera and link poses as tensors (see section 2). [`examples/mujoco_demo.py`](../examples/mujoco_demo.py) is a demo-only bridge and is not exported by the package. MuJoCo and MJX deliver fast multi-joint contact dynamics, but visual RL in MuJoCo is traditionally bottlenecked by single-threaded OpenGL/EGL/OSMesa context switching or MJX's simplified ray-caster. `attach_spatialrt_to_mujoco` extracts all dynamic body geometries directly from `mjModel` and renders batched `(N, H, W, 4)` photorealistic RGB-D directly from `mjData.xpos / mjData.xquat` (or MJX GPU arrays) with **zero EGL/OpenGL contexts**. Run it from the repository root with `PYTHONPATH=.`:
+The `spatialrt` package is simulator-agnostic: it takes camera and link poses as tensors (see section 2). [`scripts/examples/mujoco_demo.py`](../scripts/examples/mujoco_demo.py) is a demo-only bridge and is not exported by the package. MuJoCo and MJX deliver fast multi-joint contact dynamics, but visual RL in MuJoCo is traditionally bottlenecked by single-threaded OpenGL/EGL/OSMesa context switching or MJX's simplified ray-caster. `attach_spatialrt_to_mujoco` extracts all dynamic body geometries directly from `mjModel` and renders batched `(N, H, W, 4)` photorealistic RGB-D directly from `mjData.xpos / mjData.xquat` (or MJX GPU arrays) with **zero EGL/OpenGL contexts**. Run examples from the repository root as `scripts.examples` modules:
 
 ```python
 import mujoco
-from examples.mujoco_demo import attach_spatialrt_to_mujoco
+from scripts.examples.mujoco_demo import attach_spatialrt_to_mujoco
 from spatialrt import build_demo_arena_capsule
 
 mj_model = mujoco.MjModel.from_xml_path("franka_tabletop.xml")

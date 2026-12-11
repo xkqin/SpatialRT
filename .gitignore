@@ -38,12 +38,11 @@ compile_commands.json
 *.avi
 *.mov
 .spatialrt_cache/
-examples/**/*.png
-benchmarks/results/
+scripts/examples/**/*.png
+scripts/benchmarks/results/
 
-# Kernel source copied into wheels at build time and prebuilt kernels (the source lives in csrc/)
-spatialrt/_csrc/
-spatialrt/_bin/
+# Optional prebuilt kernels; native sources are tracked in src/spatialrt/_csrc/
+src/spatialrt/_bin/
 
 # Local environments and generated benchmark/video outputs
 .venv/

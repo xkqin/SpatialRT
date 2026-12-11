@@ -1,13 +1,14 @@
 cmake_minimum_required(VERSION 3.18)
 
 project(spatialrt LANGUAGES CXX)
+set(SPATIALRT_NATIVE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/spatialrt/_csrc)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(APPLE)
   enable_language(OBJCXX)
   add_library(spatialrt_metal SHARED
-    csrc/splitspace_metal.mm
+    ${SPATIALRT_NATIVE_DIR}/splitspace_metal.mm
   )
   target_include_directories(spatialrt_metal PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/csrc
@@ -25,9 +26,9 @@ if(APPLE)
     LIBRARY DESTINATION spatialrt/_bin
   )
   install(FILES
-    csrc/splitspace_kernels.metal
-    csrc/splitspace_metal.h
-    csrc/splitspace_metal.mm
+    ${SPATIALRT_NATIVE_DIR}/splitspace_kernels.metal
+    ${SPATIALRT_NATIVE_DIR}/splitspace_metal.h
+    ${SPATIALRT_NATIVE_DIR}/splitspace_metal.mm
     DESTINATION spatialrt/_csrc
   )
 else()
@@ -39,7 +40,7 @@ else()
   set(CMAKE_CUDA_STANDARD 17)
   set(CMAKE_CUDA_STANDARD_REQUIRED ON)
   add_library(spatialrt_cuda SHARED
-    csrc/splitspace_kernels.cu
+    ${SPATIALRT_NATIVE_DIR}/splitspace_kernels.cu
   )
   target_include_directories(spatialrt_cuda PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/csrc

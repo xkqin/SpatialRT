@@ -14,10 +14,10 @@ import numpy as np
 import torch
 
 import spatialrt
-from spatialrt.ops.splitspace import DynamicMeshRegistry, SplitSpaceCameraCfg
+from spatialrt.sensors import DynamicMeshRegistry, SplitSpaceCameraCfg
 
 ROOT = Path(__file__).resolve().parents[1]
-# The MuJoCo bridge lives in examples/, which is a plain directory and not an installed package.
+# The MuJoCo bridge is a repository script, not an installed package.
 sys.path.insert(0, str(ROOT))
 
 
@@ -96,7 +96,7 @@ class TestMetalSplitSpace(unittest.TestCase):
     def test_mujoco_cpu_batch_and_physics_step(self) -> None:
         import mujoco
 
-        from examples.mujoco_demo import attach_spatialrt_to_mujoco
+        from scripts.examples.mujoco_demo import attach_spatialrt_to_mujoco
 
         model = mujoco.MjModel.from_xml_string(
             """
