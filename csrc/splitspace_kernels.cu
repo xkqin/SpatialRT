@@ -22,6 +22,7 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 #include <math.h>
+#include <type_traits>
 
 __device__ __forceinline__ float3 f3_make(float x, float y, float z) {
     return make_float3(x, y, z);
@@ -644,6 +645,35 @@ __device__ __forceinline__ void trace_single_probe(
     out_t = t;
 }
 
+struct LightfieldSharedTri {
+    SharedTri triangle;
+    unsigned int row_mask;
+};
+
+__device__ __forceinline__ void store_lightfield_triangle(SharedTri& entry, const SharedTri& triangle, int) {
+    entry = triangle;
+}
+
+__device__ __forceinline__ void store_lightfield_triangle(LightfieldSharedTri& entry, const SharedTri& st, int tile_y) {
+    float y_min = fminf(st.y0, fminf(st.y1, st.y2));
+    float y_max = fmaxf(st.y0, fmaxf(st.y1, st.y2));
+    float first = fminf(fmaxf((y_min - tile_y - 1.0f) * 0.5f, 0.f), 7.f);
+    float last = fminf(fmaxf((y_max - tile_y + 1.0f) * 0.5f, 0.f), 7.f);
+    unsigned int first_row = static_cast<unsigned int>(first);
+    unsigned int last_row = static_cast<unsigned int>(last);
+    unsigned int row_mask = ((2u << last_row) - 1u) & ~((1u << first_row) - 1u);
+    entry = {st, row_mask};
+}
+
+__device__ __forceinline__ const SharedTri* get_lightfield_triangle(const SharedTri& entry, unsigned int) {
+    return &entry;
+}
+
+__device__ __forceinline__ const SharedTri* get_lightfield_triangle(const LightfieldSharedTri& entry, unsigned int warp_row) {
+    return (entry.row_mask & (1u << warp_row)) ? &entry.triangle : nullptr;
+}
+
+template <bool CullRows = true>
 __global__ void k_raster_lightfield_tiles(
     const float* __restrict__ probes_pos_cm,       // [P, 3] world cm
     const uint8_t* __restrict__ probes_rgb,        // [P, 6, S, S, 3] sRGB uint8
@@ -668,7 +698,8 @@ __global__ void k_raster_lightfield_tiles(
     int shadow_mode,
     int mode
 ) {
-    __shared__ SharedTri s_tris[32];
+    static_assert(SPATIALRT_TILE_SZ == 16, "row_mask assumes 16x16 tiles (8 warp-rows)");
+    __shared__ typename std::conditional<CullRows, LightfieldSharedTri, SharedTri>::type s_tris[32];
     __shared__ int s_pidx[3];
     __shared__ float s_pw[3];
     __shared__ float3 s_ppos[3];
@@ -839,14 +870,16 @@ __global__ void k_raster_lightfield_tiles(
             st.x2 = c.sx; st.y2 = c.sy; st.z2 = c.inv_z; st.r2 = c.r; st.g2 = c.g; st.b2 = c.b;
             st.inv_area = (area > 1e-6f) ? (1.0f / area) : 0.0f;
             st.mat = (a.pad < -1.5f && b.pad < -1.5f && c.pad < -1.5f) ? -2.0f : 0.0f;
-            s_tris[lin_tid] = st;
+            store_lightfield_triangle(s_tris[lin_tid], st, ty * SPATIALRT_TILE_SZ);
         }
         __syncthreads();
 
         if (valid_px) {
             #pragma unroll 4
             for (int k = 0; k < chunk; ++k) {
-                const SharedTri& t = s_tris[k];
+                const SharedTri* tri = get_lightfield_triangle(s_tris[k], threadIdx.y / 2);
+                if (!tri) continue;
+                const SharedTri& t = *tri;
                 if (t.inv_area == 0.0f) continue;
                 float w0 = (t.x2 - t.x1) * (sample_y - t.y1) - (t.y2 - t.y1) * (sample_x - t.x1);
                 float w1 = (t.x0 - t.x2) * (sample_y - t.y2) - (t.y0 - t.y2) * (sample_x - t.x2);
@@ -1055,13 +1088,24 @@ SPATIALRT_API int spatialrt_cuda_render_lightfield_batch(
 
     dim3 blk_r(SPATIALRT_TILE_SZ, SPATIALRT_TILE_SZ, 1);
     dim3 grd_r(num_tiles, N_cams, 1);
-    k_raster_lightfield_tiles<<<grd_r, blk_r, 0, stream>>>(
-        probes_pos_cm, probes_rgb, probes_rad_cm, cam_scratch, poses, tris, pv_scratch,
-        tile_counts_scratch, tile_lists_scratch,
-        mode == 0 ? reinterpret_cast<uint8_t*>(out_frames) : nullptr,
-        mode == 1 ? reinterpret_cast<__half*>(out_frames) : nullptr,
-        P, S, N_cams, V, L, W, H, tiles_x, tiles_y, shadow_mode, mode
-    );
+    // Keep row culling out of the kernel used for static scenes.
+    if (V > 0 && T > 0) {
+        k_raster_lightfield_tiles<true><<<grd_r, blk_r, 0, stream>>>(
+            probes_pos_cm, probes_rgb, probes_rad_cm, cam_scratch, poses, tris, pv_scratch,
+            tile_counts_scratch, tile_lists_scratch,
+            mode == 0 ? reinterpret_cast<uint8_t*>(out_frames) : nullptr,
+            mode == 1 ? reinterpret_cast<__half*>(out_frames) : nullptr,
+            P, S, N_cams, V, L, W, H, tiles_x, tiles_y, shadow_mode, mode
+        );
+    } else {
+        k_raster_lightfield_tiles<false><<<grd_r, blk_r, 0, stream>>>(
+            probes_pos_cm, probes_rgb, probes_rad_cm, cam_scratch, poses, tris, pv_scratch,
+            tile_counts_scratch, tile_lists_scratch,
+            mode == 0 ? reinterpret_cast<uint8_t*>(out_frames) : nullptr,
+            mode == 1 ? reinterpret_cast<__half*>(out_frames) : nullptr,
+            P, S, N_cams, V, L, W, H, tiles_x, tiles_y, shadow_mode, mode
+        );
+    }
 
     return int(cudaGetLastError());
 }
