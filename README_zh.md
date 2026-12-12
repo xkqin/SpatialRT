@@ -8,10 +8,17 @@
 <p align="center"><b>无需图形管线、百万帧级的逼真具身交互引擎</b></p>
 
 <p align="center">
-🌐&nbsp;<a href="https://spatialrt.com">网站</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">论文</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 🔥&nbsp;<a href="ascend_npu/README_zh.md">华为昇腾 NPU</a> &nbsp;&nbsp; 📝&nbsp;<a href="https://www.spatialrt.com/blog/ascend-npu/?lang=zh">昇腾技术博客</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">文档</a> &nbsp;&nbsp; 🚀&nbsp;<a href="docs/quickstart.md">快速上手</a> &nbsp;&nbsp; 🌍&nbsp;<a href="README.md">English</a>
+🌐&nbsp;<a href="https://spatialrt.com">网站</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">论文</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 🟢&nbsp;<a href="#community"><b>微信交流群</b></a> &nbsp;&nbsp; 💬&nbsp;<a href="https://discord.gg/b6hfTtGtDU"><b>Discord</b></a> &nbsp;&nbsp; 🔥&nbsp;<a href="ascend_npu/README_zh.md">华为昇腾 NPU</a> &nbsp;&nbsp; 📝&nbsp;<a href="https://www.spatialrt.com/blog/ascend-npu/?lang=zh">昇腾技术博客</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">文档</a> &nbsp;&nbsp; 🌍&nbsp;<a href="README.md">English</a>
+</p>
+
+<p align="center">
+  <a href="#community"><img alt="微信技术交流群" src="https://img.shields.io/badge/WeChat-扫码加入微信技术交流群-07C160?style=for-the-badge&logo=wechat&logoColor=white"></a>&nbsp;&nbsp;
+  <a href="https://discord.gg/b6hfTtGtDU"><img alt="Join Discord" src="https://img.shields.io/badge/Discord-加入%20Discord%20社区-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
 </p>
 
 ## 🔥 最新动态
+
+- [2026/12] 💬 **官方技术交流社区正式开放（微信群 & Discord）！** 欢迎扫码加入下方 [**SpatialRT 微信技术交流群**](#community) 或加入 [**Discord 国际社区**](https://discord.gg/b6hfTtGtDU)，与作者团队及社区贡献者直接交流仿真器接入、华为昇腾 NPU / 异构算力卡算子移植与具身 VLA / RL 在线训练！
 
 - [2026/12] 🚨🔥 **爆炸新闻 — SpatialRT 正式原生适配华为昇腾 NPU（`Ascend 910B2 / 910C`）！** 我们在独立目录 [`ascend_npu/`](ascend_npu/README_zh.md) 中开源了从零编写的纯 Ascend C（`dav-c220-vec`）算子后端（**0 光追核、0 硬件光栅器、0 硬件纹理单元 TMU、0 Vulkan/OpenGL 驱动**）：单张昇腾 910B2 实测 **65,535 并发世界** 真实 UE5 Mode-A 静态峰值达 **2,050,669 FPS**（与英伟达 A800 像素级一致，**PSNR 87.55 dB**、深度误差 **0.0002 mm**），Mode-B 360° 全景光场 + 12 连杆 PBR 机器人 + 接触阴影达 **21,531 FPS**（**PSNR 62.96 dB**，较首版提速 **16.1×**），并原生解锁 **`1920×1080`（2×2-SSAA 超采样）与 `1280×720`（`S=1024` 单探针 2400 万像素 360° 自由视角）** 超高清城市多无人机动态渲染！
   - 💡 **重磅抛砖引玉 Claim（诚邀全社区提交 PR / MR 验证！）：** **用华为昇腾卡 + SpatialRT 做端到端具身大模型（7B VLA / 世界模型）在线强化学习（RL），单卡综合训练表现非常非常有可能比英伟达卡还要好！** 原因在于 **AIV / AIC 物理分核不抢算力**：7B 大模型每秒本来就只能消化几百~几千帧画面，910B2 的 **48 颗 AIV 向量核**每秒产出 **1.07 万 ~ 4.04 万帧**动态画面早已完全溢出，且在物理硅片上**完全独立于跑大模型矩阵乘的 24 颗 AIC（Cube）矩阵核（~320+ TFLOPS BF16）**——AIV 旁路异步渲染几乎零抢占大模型训练算力，再配 **64 GB HBM2e（`1.6 TB/s`）** 大显存；而 RTX 4090（仅 24 GB 显存）或 A800 的渲染与 Tensor Core 训练必须争抢**同一个 SM 核**！详见 **[手搓软件 TMU 攻坚日志与抛砖引玉技术博客](docs/blog_ascend_npu_zh.md)**（[在线视频交互版](https://www.spatialrt.com/blog/ascend-npu/?lang=zh)），欢迎运行 [`bench_aiv_aic_concurrent_verify.py`](ascend_npu/benchmarks/bench_aiv_aic_concurrent_verify.py) 并积极提交 PR / MR 验证！
@@ -84,6 +91,39 @@ attach_spatialrt_to_robolab_env(env.unwrapped, cams, width=128, height=128)  # 2
 - 🏙️ [SpatialWorld-Bench](docs/spatialworld_bench.md)
 - 🏗️ [架构](docs/architecture.md)
 - 🧪 [示例](examples/README.md)
+
+<a id="community"></a>
+
+## 💬 加入社区
+
+欢迎加入 SpatialRT 官方微信技术交流群与 Discord 社区，与作者团队和一线具身开发者实时交流仿真器接入、场景烘焙、昇腾 NPU / 国产卡 / Apple Metal 移植以及 VLA / 世界模型在线强化学习：
+
+<div align="center">
+<table>
+  <tr>
+    <th align="center" width="320">🟢 微信技术交流群 (WeChat Group)</th>
+    <th align="center" width="320">💬 Discord 国际社区</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/community/wechat_qr.png" alt="SpatialRT 微信交流群二维码" width="164">
+      <br>
+      <sub>打开微信扫码即可进群交流<br>（若群满 200 人或二维码过期，请在 Discord 或 GitHub Issue 留言提醒我们更新）</sub>
+    </td>
+    <td align="center">
+      <br>
+      <a href="https://discord.gg/b6hfTtGtDU">
+        <img alt="Join SpatialRT Discord" src="https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white">
+      </a>
+      <br><br>
+      <b><a href="https://discord.gg/b6hfTtGtDU">discord.gg/b6hfTtGtDU</a></b>
+      <br><br>
+      <sub>实时技术答疑、仿真器适配互助、异构芯片算子移植与具身 RL 讨论。</sub>
+      <br><br>
+    </td>
+  </tr>
+</table>
+</div>
 
 ## 🤝 参与贡献
 

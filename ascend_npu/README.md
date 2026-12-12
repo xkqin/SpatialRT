@@ -2,7 +2,7 @@
 
 > **Standalone Pure-AscendC (`dav-c220-vec`) SplitSpace Operator for Huawei Ascend 910B / 910C**  
 > **0 RT Cores · 0 Hardware Rasterizers · 0 Hardware Texture Units (TMUs) · 0 Vulkan / OpenGL / EGL**  
-> **[简体中文文档 (README_zh.md)](README_zh.md)** · **[Technical Blog & Open RL Claim](https://www.spatialrt.com/blog/ascend-npu/)**
+> **[简体中文文档 (README_zh.md)](README_zh.md)** · **[Technical Blog & Open RL Claim](https://www.spatialrt.com/blog/ascend-npu/)** · **[Discord](https://discord.gg/b6hfTtGtDU)** · **[WeChat Group / 微信群](../README.md#community)**
 
 `ascend_npu/` is a completely standalone Huawei Ascend NPU backend for **SpatialRT SplitSpace** (`v3.1`), written in native **Ascend C** (`CANN 8.x`) targeting the **48 DaVinci AI Vector (`AIV`, `dav-c220-vec`) cores** on Ascend 910B2 / 910B3 / 910C (64 GB HBM2e). It modifies **zero lines** of the upstream CUDA `csrc/` directory while preserving the exact C-ABI, coordinate system, Scene Capsule format, and FP16 RGB-D output layout (`87.55 dB` Mode-A / `62.96 dB` Mode-B PSNR parity against NVIDIA CUDA; `0.0002 mm` metric depth MAE).
 

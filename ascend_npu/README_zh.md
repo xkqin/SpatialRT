@@ -2,7 +2,7 @@
 
 > **纯 Ascend C (`dav-c220-vec`) 独立实现的 SplitSpace 具身视觉渲染算子（支持昇腾 910B / 910C）**  
 > **0 光追核 (RT Core) · 0 硬件光栅器 · 0 硬件纹理单元 (TMU) · 0 Vulkan / OpenGL / EGL 依赖**  
-> **[English Documentation (README.md)](README.md)** · **[技术长文与抛砖引玉社区验证召集](https://www.spatialrt.com/blog/ascend-npu/)**
+> **[English Documentation (README.md)](README.md)** · **[技术长文与抛砖引玉社区验证召集](https://www.spatialrt.com/blog/ascend-npu/?lang=zh)** · **[微信交流群](../README_zh.md#community)** · **[Discord](https://discord.gg/b6hfTtGtDU)**
 
 `ascend_npu/` 是 **SpatialRT SplitSpace (`v3.1`)** 的全新独立华为昇腾 NPU 算子目录，基于原生 **Ascend C (`CANN 8.x`)** 面向昇腾 910B2 / 910B3 / 910C 的 **48 颗 DaVinci AI Vector (`AIV`) 向量核**从零编写，**对原有 CUDA 算子目录 `csrc/` 零修改**，同时保持与 CUDA 完全一致的 C-ABI、场景胶囊格式与 FP16 RGB-D 输出布局（实测与 NVIDIA A800 像素级对齐：Mode A **PSNR 87.55 dB**、深度误差 **0.0002 mm**；Mode B 360° 光场 + 12 连杆机器人 + 阴影 **PSNR 62.96 dB**）。
 

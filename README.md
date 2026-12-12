@@ -8,10 +8,17 @@
 <p align="center"><b>Photorealistic embodied interaction at a million FPS, without a graphics pipeline</b></p>
 
 <p align="center">
-🌐&nbsp;<a href="https://spatialrt.com">Website</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">Paper</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 🔥&nbsp;<a href="ascend_npu/README.md">Huawei Ascend NPU</a> &nbsp;&nbsp; 📝&nbsp;<a href="https://www.spatialrt.com/blog/ascend-npu/">Ascend Blog</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">Documentation</a> &nbsp;&nbsp; 🚀&nbsp;<a href="docs/quickstart.md">Quickstart</a> &nbsp;&nbsp; 🌏&nbsp;<a href="README_zh.md">简体中文</a>
+🌐&nbsp;<a href="https://spatialrt.com">Website</a> &nbsp;&nbsp; 📄&nbsp;<a href="https://arxiv.org/abs/2612.14607">Paper</a> &nbsp;&nbsp; 🤗&nbsp;<a href="https://huggingface.co/papers/2612.14607">Hugging Face</a> &nbsp;&nbsp; 💬&nbsp;<a href="https://discord.gg/b6hfTtGtDU"><b>Discord</b></a> &nbsp;&nbsp; 🟢&nbsp;<a href="#community"><b>WeChat / 微信群</b></a> &nbsp;&nbsp; 🔥&nbsp;<a href="ascend_npu/README.md">Huawei Ascend NPU</a> &nbsp;&nbsp; 📝&nbsp;<a href="https://www.spatialrt.com/blog/ascend-npu/">Ascend Blog</a> &nbsp;&nbsp; 📚&nbsp;<a href="docs/README.md">Documentation</a> &nbsp;&nbsp; 🌏&nbsp;<a href="README_zh.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/b6hfTtGtDU"><img alt="Join Discord" src="https://img.shields.io/badge/Discord-Join%20SpatialRT%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>&nbsp;&nbsp;
+  <a href="#community"><img alt="WeChat Group" src="https://img.shields.io/badge/WeChat-扫码加入微信技术交流群-07C160?style=for-the-badge&logo=wechat&logoColor=white"></a>
 </p>
 
 ## 🔥 Latest news
+
+- [2026/12] 💬 **Official Community Channels Now Open (Discord & WeChat)!** Join our [**Discord server**](https://discord.gg/b6hfTtGtDU) or scan the [**WeChat Group QR code**](#community) below to connect directly with the SpatialRT authors and contributors on simulator adapters, Huawei Ascend / Apple Metal / GPU ports, and Embodied VLA / RL training!
 
 - [2026/12] 🚨🔥 **BREAKING — SpatialRT Now Runs Natively on Huawei Ascend NPUs (`910B2 / 910C`)!** We shipped a standalone pure-AscendC (`dav-c220-vec`) backend in [`ascend_npu/`](ascend_npu/) (**zero RT cores, zero rasterizers, zero hardware TMUs, zero Vulkan/OpenGL**): **2,050,669 FPS** Mode-A real-UE5 static (`80×80 @ 65,535` worlds, **87.55 dB PSNR** / **0.0002 mm** depth MAE vs NVIDIA A800), **21,531 FPS** Mode-B 360° LightField + 12-Link PBR Robot + Shadow (**62.96 dB PSNR**), plus **1920×1080 (2×2-SSAA)** and **1280×720 (`S=1024` 24MP/probe 360° Free-Viewpoint)** Ultra-HD rendering!
   - 💡 **Open Architectural Claim (*Call for Community PRs / MRs!*):** On Huawei Ascend 910B2 (64 GB HBM2e @ 1.6 TB/s), the **48 AIV (Vector) cores** rendering `10.7K–40.4K+` dynamic RGB-D FPS (`10×` more than a 7B VLA digests per second) are **physically decoupled on silicon from the 24 AIC (Cube) cores** executing 7B BF16 matrix multiplies (`~320+ TFLOPS`) — imposing **near-zero compute preemption** on policy training, whereas NVIDIA GPUs (e.g. 24 GB RTX 4090) share and contend for the **exact same SMs** between rendering and Tensor Core training. **We hypothesize that Huawei Ascend + SpatialRT can match or even outperform NVIDIA GPUs per card in coupled end-to-end Embodied VLA / World-Model Online RL!** Read our **[Engineering Blog & Software-TMU Deep Dive](https://www.spatialrt.com/blog/ascend-npu/)** ([中文版](docs/blog_ascend_npu_zh.md)), run [`bench_aiv_aic_concurrent_verify.py`](ascend_npu/benchmarks/bench_aiv_aic_concurrent_verify.py), and **submit a PR/MR to verify!**
@@ -84,6 +91,39 @@ attach_spatialrt_to_robolab_env(env.unwrapped, cams, width=128, height=128)  # 2
 - 🏙️ [SpatialWorld-Bench](docs/spatialworld_bench.md)
 - 🏗️ [Architecture](docs/architecture.md)
 - 🧪 [Examples](examples/README.md)
+
+<a id="community"></a>
+
+## 💬 Join the Community
+
+Connect directly with the SpatialRT authors and community engineers — ask questions, share benchmarks, discuss simulator adapters & new GPU/NPU ports, or team up on Embodied VLA / RL experiments:
+
+<div align="center">
+<table>
+  <tr>
+    <th align="center" width="320">💬 Discord (Global Community)</th>
+    <th align="center" width="320">🟢 WeChat Group (微信技术交流群)</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <br>
+      <a href="https://discord.gg/b6hfTtGtDU">
+        <img alt="Join SpatialRT Discord" src="https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white">
+      </a>
+      <br><br>
+      <b><a href="https://discord.gg/b6hfTtGtDU">discord.gg/b6hfTtGtDU</a></b>
+      <br><br>
+      <sub>Real-time Q&amp;A, simulator integration help, Ascend / Metal / ROCm kernel ports, and Embodied RL discussions.</sub>
+      <br><br>
+    </td>
+    <td align="center">
+      <img src="docs/assets/community/wechat_qr.png" alt="SpatialRT WeChat Group QR Code" width="164">
+      <br>
+      <sub>Scan with WeChat to join the group.<br>(微信扫码进群；若二维码满员或过期，请通过 Discord 或 Issue 提醒我们更新)</sub>
+    </td>
+  </tr>
+</table>
+</div>
 
 ## 🤝 Contributing
 
