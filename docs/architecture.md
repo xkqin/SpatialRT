@@ -16,9 +16,9 @@ Source: [`csrc/splitspace_kernels.cu`](../csrc/splitspace_kernels.cu) (ABI in [`
 | `k_build_cameras` | `(⌈N_cams/128⌉) × 128` | Builds the pinhole camera bases and maps multi-agent streams to their world (`world_idx = cam_idx / K`). |
 | `k_project_and_shade_verts` | `(⌈V/128⌉, N_cams) × 128` | Moves the link vertices by their batched SE(3) poses `[N_worlds, L, 7]` and shades them (hemisphere, key and fill light, ACES tone mapping). |
 | `k_bin_triangles` | `(⌈T/128⌉, N_cams) × 128` | Culls triangles outside the frustum or facing away and bins the rest into 16 × 16 screen tiles with `atomicAdd`. |
-| `k_raster_lightfield_tiles` | `(num_tiles, N_cams) × (16, 16)` | Picks the three best visible probes per tile, intersects the view rays with their depth in five fixed-point steps, and z-buffers the dynamic triangles of the tile (`SharedTri[32]` in shared memory). |
+| `k_raster_lightfield_tiles` | `(num_tile_groups, N_cams) × (16, 16)` | Picks the three best visible probes once per camera tile group, intersects the view rays with their depth in up to five fixed-point steps with exact stationary-point early exit, and z-buffers dynamic triangles (`SharedTri[32]` only in the dynamic specialization). Tile grouping adapts to camera count and resolution to preserve occupancy. |
 
-`k_raster_tiles` is the G-buffer variant of the last kernel, used by `GBufferSplitSpaceSensor`.
+`k_raster_tiles` is the G-buffer variant of the last kernel, used by `GBufferSplitSpaceSensor`. Light-field RGB sampling uses a shared CUDA RGBA8 texture with hardware bilinear filtering when the capsule layout is supported; depth remains manually filtered with the discontinuity gate, and unsupported layouts use the original global-memory RGB sampler.
 
 ## Code layout
 

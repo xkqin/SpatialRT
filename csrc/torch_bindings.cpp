@@ -52,6 +52,7 @@ int render_lightfield_tensor(
         probes_pos_cm.data_ptr<float>(),
         probes_rgb.data_ptr<uint8_t>(),
         probes_rad_cm.data_ptr<float>(),
+        0ULL,
         poses.data_ptr<float>(),
         cam_deg.data_ptr<float>(),
         reinterpret_cast<SpatialRTCam*>(cam_scratch.data_ptr()),

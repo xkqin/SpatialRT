@@ -376,7 +376,9 @@ class CudaBackend:
 
         self.fn_lf = self.lib.spatialrt_cuda_render_lightfield_batch
         self.fn_lf.argtypes = (
-            [ctypes.c_void_p] * 15
+            [ctypes.c_void_p] * 8
+            + [ctypes.c_uint64]
+            + [ctypes.c_void_p] * 7
             + [ctypes.c_int] * 8
             + [ctypes.c_float, ctypes.c_float, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
         )
@@ -648,6 +650,7 @@ def dispatch_lightfield(
             static_bufs["p_pos"].data_ptr(),
             static_bufs["p_rgb"].data_ptr(),
             static_bufs["p_rad"].data_ptr(),
+            0,
             p_ptr,
             c_ptr,
             cam_scr_ptr,
@@ -772,7 +775,7 @@ def main() -> None:
                     static_bufs["v_pos"].data_ptr(), static_bufs["v_nrm"].data_ptr(), static_bufs["v_col_pbr"].data_ptr(),
                     static_bufs["v_link"].data_ptr(), static_bufs["tris"].data_ptr(),
                     static_bufs["p_pos"].data_ptr(), static_bufs["p_rgb"].data_ptr(), static_bufs["p_rad"].data_ptr(),
-                    d_pose_g.data_ptr(), d_cam_g.data_ptr(),
+                    0, d_pose_g.data_ptr(), d_cam_g.data_ptr(),
                     scr_g.d_cam_scr.data_ptr() if scr_g.d_cam_scr else 0,
                     scr_g.d_pv_scr.data_ptr(),
                     scr_g.d_tcnt_scr.data_ptr() if scr_g.d_tcnt_scr else 0,
@@ -785,7 +788,7 @@ def main() -> None:
                     static_bufs["v_pos"].data_ptr(), static_bufs["v_nrm"].data_ptr(), static_bufs["v_col_pbr"].data_ptr(),
                     static_bufs["v_link"].data_ptr(), static_bufs["tris"].data_ptr(),
                     static_bufs["p_pos"].data_ptr(), static_bufs["p_rgb"].data_ptr(), static_bufs["p_rad"].data_ptr(),
-                    d_pose_g.data_ptr(), d_cam_g.data_ptr(),
+                    0, d_pose_g.data_ptr(), d_cam_g.data_ptr(),
                     scr_g.d_cam_scr.data_ptr() if scr_g.d_cam_scr else 0,
                     scr_g.d_pv_scr.data_ptr(),
                     scr_g.d_tcnt_scr.data_ptr() if scr_g.d_tcnt_scr else 0,

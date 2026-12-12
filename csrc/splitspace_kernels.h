@@ -46,6 +46,16 @@ struct __align__(16) SpatialRTProjVert {
     float pad;
 };
 
+SPATIALRT_API int spatialrt_cuda_create_rgb_texture(
+    const void* rgba,
+    int width,
+    int rows,
+    int pitch_bytes,
+    unsigned long long* out_texture
+);
+
+SPATIALRT_API int spatialrt_cuda_destroy_rgb_texture(unsigned long long texture);
+
 // Returns packed semantic kernel version (0x000100 == v0.1.0).
 SPATIALRT_API int spatialrt_cuda_kernel_version();
 
@@ -82,7 +92,8 @@ SPATIALRT_API int spatialrt_cuda_render_gbuffer_batch(
 );
 
 // Mode B: Standalone 360-Degree Spherical Light-Field + Dynamic Articulated Mesh SplitSpace Operator
-// Evaluates 5-step fixed-point spherical depth-field ray intersection across top-3 visible scene
+// RGB uses an optional hardware-filtered RGBA8 texture; zero falls back to global-memory sampling.
+// Evaluates up to 5 fixed-point spherical depth-field intersections across top-3 visible scene
 // capsule probes, fused in on-chip shared memory with 1/z perspective-exact dynamic triangle Z-buffering
 // and N_worlds x K (cams_per_world) multi-agent 3D mutual occlusion.
 SPATIALRT_API int spatialrt_cuda_render_lightfield_batch(
@@ -94,6 +105,7 @@ SPATIALRT_API int spatialrt_cuda_render_lightfield_batch(
     const float* probes_pos_cm,
     const uint8_t* probes_rgb,
     const float* probes_rad_cm,
+    unsigned long long rgb_texture,
     const float* poses,
     const float* cam_deg,
     SpatialRTCam* cam_scratch,
