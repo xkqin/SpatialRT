@@ -18,6 +18,8 @@ Source: [`csrc/splitspace_kernels.cu`](../csrc/splitspace_kernels.cu) (ABI in [`
 | `k_bin_triangles` | `(⌈T/128⌉, N_cams) × 128` | Culls triangles outside the frustum or facing away and bins the rest into 16 × 16 screen tiles with `atomicAdd`. |
 | `k_raster_lightfield_tiles` | `(num_tiles, N_cams) × (16, 16)` | Picks the three best visible probes per tile, intersects the view rays with their depth in five fixed-point steps, and z-buffers the dynamic triangles of the tile (`SharedTri[32]` in shared memory). |
 
+In dynamic Mode B, warp rows outside a triangle's screen-space bounds skip that triangle's rasterization tests.
+
 `k_raster_tiles` is the G-buffer variant of the last kernel, used by `GBufferSplitSpaceSensor`.
 
 ## Code layout
