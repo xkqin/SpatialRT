@@ -16,10 +16,11 @@
 
 typedef void* SpatialRTMetalRenderer;
 
-// Render calls are synchronous and must be serialized per renderer. Dynamic-path
-// inputs may be modified between calls. For zero-copy output, out_frames must be page-aligned
-// with backing storage rounded up to a full page, kept alive until the renderer
-// is destroyed or that output mode is rebound. Other output pointers use copy-back.
+// Render calls are synchronous and must be serialized per renderer. Inputs may be
+// modified between calls. Static probe inputs use zero-copy when page-aligned
+// with backing storage rounded up to a full page; other inputs are refreshed by
+// copy. For zero-copy output, out_frames must satisfy the same alignment/padding
+// rule. All no-copy storage must outlive its binding or renderer destruction.
 
 SPATIALRT_METAL_API int spatialrt_metal_kernel_version(void);
 SPATIALRT_METAL_API SpatialRTMetalRenderer spatialrt_metal_create(const char* shader_path);
