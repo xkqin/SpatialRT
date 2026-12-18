@@ -31,7 +31,8 @@ struct SpatialRTAscendCam {
     float focal;
     int32_t bg_idx;
     int32_t world_idx;
-    int32_t pad3[2];
+    float cx;
+    float cy;
 };
 
 struct SpatialRTAscendProjVert {
@@ -63,6 +64,10 @@ struct alignas(64) SpatialRTAscendParams {
     int32_t aiv_cores;
     float fov_deg;
     float exp_scale;
+    uint64_t cam_intrinsics_addr;
+    uint64_t link_mat_dr_addr;
+    uint64_t world_light_dr_addr;
+    uint64_t world_table_dr_addr;
 };
 
 SPATIALRT_ASCEND_API int spatialrt_ascend_kernel_version();
@@ -97,6 +102,43 @@ SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
     int shadow_mode,
     int mode,
     int cams_per_world,
+    void* stream_ptr
+);
+
+// Mode B with optional Visual DR buffers (per-cam intrinsics, per-world link material/light/tabletop)
+SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch_dr(
+    const float* v_pos,
+    const float* v_nrm,
+    const float* v_col,
+    const int32_t* v_link,
+    const int32_t* tris,
+    const float* probes_pos_cm,
+    const uint8_t* probes_rgb,
+    const float* probes_rad_cm,
+    const float* poses,
+    const float* cam_deg,
+    SpatialRTAscendCam* cam_scratch,
+    SpatialRTAscendProjVert* pv_scratch,
+    int32_t* tile_counts_scratch,
+    int32_t* tile_lists_scratch,
+    void* out_frames,
+    int P,
+    int S,
+    int N_cams,
+    int V,
+    int T,
+    int L,
+    int W,
+    int H,
+    float fov_deg,
+    float exp_scale,
+    int shadow_mode,
+    int mode,
+    int cams_per_world,
+    const float* cam_intrinsics,
+    const float* link_mat_dr,
+    const float* world_light_dr,
+    const float* world_table_dr,
     void* stream_ptr
 );
 

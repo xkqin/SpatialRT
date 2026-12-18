@@ -9,10 +9,12 @@
 //  - UB-Pinned Probe Table + Top-8 Distance Pre-Filter + Zero-Stack UB-Staged `PIPE_V` SIMD Vertex PBR/ACES Shader
 
 #include "splitspace_ascend910b_vec_v2.h"
+#include "uhd_exact_simd.h"
 
 namespace {
 using namespace spatialrt_ascend_dev;
 using namespace spatialrt_ascend_v2;
+using namespace spatialrt_ascend_uhd;
 
 constexpr int32_t V2_MAX_UB_VERTS    = 296;  //  9,472 B in UB (fits 294-vert 12-link robot + table & 52-vert arena)
 constexpr int32_t V2_MAX_UB_VIS_TRIS = 528;  //  3,168 B in UB (`uint16_t tid` + `uint32_t bbox`: fits all 524 tris!)
@@ -354,7 +356,15 @@ __aicore__ inline void store_cam_ub(__ubuf__ float* cam_f, __ubuf__ int32_t* cam
     cam_wi[lc]    = c.world_idx;
 }
 
-__aicore__ inline SpatialRTAscendCam load_cam_ub(__ubuf__ const float* cam_f, __ubuf__ const int32_t* cam_wi, int32_t lc) {
+__aicore__ inline SpatialRTAscendCam load_cam_ub(
+    __ubuf__ const float* cam_f,
+    __ubuf__ const int32_t* cam_wi,
+    int32_t lc,
+    __gm__ const float* cam_intrinsics,
+    int32_t global_cam_i,
+    int32_t W,
+    int32_t H
+) {
     const int32_t b = lc * 13;
     SpatialRTAscendCam c;
     c.eye[0]   = cam_f[b +  0]; c.eye[1]   = cam_f[b +  1]; c.eye[2]   = cam_f[b +  2]; c.pad0 = 0.0f;
@@ -364,7 +374,14 @@ __aicore__ inline SpatialRTAscendCam load_cam_ub(__ubuf__ const float* cam_f, __
     c.focal    = cam_f[b + 12];
     c.bg_idx   = 0;
     c.world_idx = cam_wi[lc];
-    c.pad3[0] = 0; c.pad3[1] = 0;
+    c.cx = 0.5f * static_cast<float>(W);
+    c.cy = 0.5f * static_cast<float>(H);
+    if (cam_intrinsics != nullptr) {
+        __gm__ const float* it = cam_intrinsics + size_t(global_cam_i) * 3u;
+        c.focal = it[0];
+        c.cx = it[1];
+        c.cy = it[2];
+    }
     return c;
 }
 
@@ -380,7 +397,8 @@ __aicore__ inline void prefilter_cam_triangles_v2(
     bool use_ub_pv,
     __ubuf__ uint16_t* ub_vis_tid_u16,
     __ubuf__ uint32_t* ub_vis_bbox,
-    int32_t& out_vis_cnt
+    int32_t& out_vis_cnt,
+    bool pack_ymask = false
 ) {
     int32_t cnt = 0;
     const float fW = static_cast<float>(W);
@@ -410,7 +428,15 @@ __aicore__ inline void prefilter_cam_triangles_v2(
 
         if (cnt < V2_MAX_UB_VIS_TRIS) {
             ub_vis_tid_u16[cnt] = static_cast<uint16_t>(tid);
-            ub_vis_bbox[cnt]    = (tx0 & 0xFFu) | ((tx1 & 0xFFu) << 8) | ((ty0 & 0xFFu) << 16) | ((ty1 & 0xFFu) << 24);
+            if (pack_ymask) {
+                const uint32_t hi = (ty1 >= 15) ? 15u : static_cast<uint32_t>(ty1);
+                const uint32_t hi_mask = (hi == 15u) ? 0xFFFFu : ((1u << (hi + 1u)) - 1u);
+                const uint32_t lo_mask = (1u << static_cast<uint32_t>(ty0)) - 1u;
+                const uint32_t ymask = (hi_mask ^ lo_mask) & 0xFFFFu;
+                ub_vis_bbox[cnt] = (((tx0 & 0xFFu) | ((tx1 & 0xFFu) << 8)) << 16) | ymask;
+            } else {
+                ub_vis_bbox[cnt] = (tx0 & 0xFFu) | ((tx1 & 0xFFu) << 8) | ((ty0 & 0xFFu) << 16) | ((ty1 & 0xFFu) << 24);
+            }
             ++cnt;
         }
     }
@@ -441,23 +467,23 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
          static_cast<uint64_t>(AscendC::CacheLine::ENTIRE_DATA_CACHE),
          static_cast<uint64_t>(AscendC::DcciDst::CACHELINE_OUT));
 
-    // Strict UB SRAM Layout: 65536 + 65536 + 6144 + 25952 + 24576 = 187,744 B = 183.34 KB < 184.00 KB TMP_UB_OFFSET!
+    // Strict UB SRAM Layout: 131072 + 6144 + 25952 + 24576 = 187,744 B = 183.34 KB < 184.00 KB TMP_UB_OFFSET!
     // Scalar stack < 384 B (8.8 KB untouched safety margin below 192 KB UB top — ZERO stack/UB collision!)
     AscendC::TPipe pipe;
-    AscendC::TBuf<AscendC::TPosition::VECCALC> buf_depth0;
-    AscendC::TBuf<AscendC::TPosition::VECCALC> buf_depth1;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> buf_depth;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_tstate;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_vec;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_work;
 
-    pipe.InitBuffer(buf_depth0, 65536);
-    pipe.InitBuffer(buf_depth1, 65536);
+    pipe.InitBuffer(buf_depth, 131072);
     pipe.InitBuffer(buf_tstate, 6144);
     pipe.InitBuffer(buf_vec,    VEC_SCRATCH_BYTES);
     pipe.InitBuffer(buf_work,   24576);
 
+    AscendC::LocalTensor<float> depth_slot0 = buf_depth.GetWithOffset<float>(16384, 0u);
+    AscendC::LocalTensor<float> depth_slot1 = buf_depth.GetWithOffset<float>(16384, 65536u);
     UbCubemapCache cube_cache;
-    cube_cache.init(buf_depth0.Get<float>(), buf_depth1.Get<float>());
+    cube_cache.init(depth_slot0, depth_slot1);
 
     VecScratchFile sf;
     sf.init(buf_vec);
@@ -505,6 +531,20 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
     __gm__ const SpatialRTAscendParams* prm = reinterpret_cast<__gm__ const SpatialRTAscendParams*>(params_gm);
     const int32_t P = prm->P;
     const int32_t S = prm->S;
+    const size_t uhd_face_bytes = size_t(S) * size_t(S) * 4u;
+    const size_t uhd_rgb_bytes  = size_t(S) * size_t(S) * 3u;
+    const bool uhd_full_face_fit =
+        (uhd_face_bytes <= static_cast<size_t>(UHD_SCRATCH_OFFSET_BYTES)) &&
+        (uhd_rgb_bytes  <= static_cast<size_t>(UHD_SCRATCH_OFFSET_BYTES)) &&
+        (((S * S) & 7) == 0);
+    const bool uhd_strip_ok = (S <= 256) && ((S % 32) == 0);
+    const bool uhd_simd_ok = (S > 128) && (uhd_full_face_fit || uhd_strip_ok);
+    UhdScratch uhd_uscr;
+    if (uhd_simd_ok) {
+        cube_cache.init_big(buf_depth.Get<float>());
+        cube_cache.set_strip_config(!uhd_full_face_fit, UHD_SCRATCH_OFFSET_BYTES);
+        uhd_uscr.init(buf_depth);
+    }
     const int32_t N_cams = prm->N_cams;
     const int32_t V = prm->V;
     const int32_t T = prm->T;
@@ -518,6 +558,14 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
     const int32_t cams_per_world = prm->cams_per_world;
     const float fov_deg = prm->fov_deg;
     const float exp_scale = prm->exp_scale;
+    __gm__ const float* cam_intrinsics = reinterpret_cast<__gm__ const float*>(prm->cam_intrinsics_addr);
+    __gm__ const float* link_mat_dr = reinterpret_cast<__gm__ const float*>(prm->link_mat_dr_addr);
+    __gm__ const float* world_light_dr = reinterpret_cast<__gm__ const float*>(prm->world_light_dr_addr);
+    __gm__ const float* world_table_dr = reinterpret_cast<__gm__ const float*>(prm->world_table_dr_addr);
+    if (prm->cam_intrinsics_addr == 0ull) cam_intrinsics = nullptr;
+    if (prm->link_mat_dr_addr == 0ull) link_mat_dr = nullptr;
+    if (prm->world_light_dr_addr == 0ull) world_light_dr = nullptr;
+    if (prm->world_table_dr_addr == 0ull) world_table_dr = nullptr;
 
     __gm__ const float* v_pos = reinterpret_cast<__gm__ const float*>(v_pos_gm);
     __gm__ const float* v_nrm = reinterpret_cast<__gm__ const float*>(v_nrm_gm);
@@ -544,15 +592,45 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                                size_t(bidx) * size_t(MAX_BATCH_TILES) * size_t(TILE_WS_STRIDE);
 
     const int32_t tiles_per_cam = tiles_x * tiles_y;
-    const bool whole_cam_jobs = (N_cams >= bnum) && (tiles_per_cam <= MAX_BATCH_TILES) && (tiles_x <= 255) && (tiles_y <= 255);
+    // Row/tile-grained jobs: profiling ablation showed row jobs are bit-identical and
+    // better balanced than whole-camera jobs (N64 1.38x, N128 1.08x, N1024 +3%).
+    const bool whole_cam_jobs = false;
     const int32_t batch_tile_cap = (tiles_per_cam <= 100) ? 100 : MAX_BATCH_TILES;
-    const size_t total_jobs = whole_cam_jobs ? size_t(N_cams) : (size_t(N_cams) * size_t(tiles_y));
+    // Small-N batches: split each row into tile chunks to keep all AIV cores busy
+    // (e.g. N=1 has only 8 row jobs otherwise -> 40/48 cores idle).
+    int32_t row_chunks = 1;
+    if (tiles_x > 1 && N_cams < bnum * 2) {
+        int32_t best_c = 1;
+        int64_t best_work = 0;
+        const int32_t c_lim = asc_imin(tiles_x, 16);
+        for (int32_t c = 1; c <= c_lim; ++c) {
+            const size_t jobs = size_t(N_cams) * size_t(tiles_y) * size_t(c);
+            const size_t max_jobs = (jobs + size_t(bnum) - 1) / size_t(bnum);
+            const int32_t chunk_w = (tiles_x + c - 1) / c;
+            const int64_t work = int64_t(max_jobs) * int64_t(chunk_w);
+            if (c == 1 || work < best_work) { best_work = work; best_c = c; }
+        }
+        const size_t base_jobs = size_t(N_cams) * size_t(tiles_y);
+        const size_t base_max = (base_jobs + size_t(bnum) - 1) / size_t(bnum);
+        const int64_t base_work = int64_t(base_max) * int64_t(tiles_x);
+        if (best_work * 100 < base_work * 95) row_chunks = best_c;
+    }
+    const size_t total_jobs = size_t(N_cams) * size_t(tiles_y) * size_t(row_chunks);
     const size_t jobs_per_core = (total_jobs + size_t(bnum) - 1) / size_t(bnum);
     const size_t job_begin = size_t(bidx) * jobs_per_core;
     const size_t job_end = (job_begin + jobs_per_core < total_jobs) ? (job_begin + jobs_per_core) : total_jobs;
 
     const bool has_dyn = (V > 0 && T > 0);
+    bool has_oak_verts = false;
+    if (has_dyn) {
+        for (int32_t oi = 0; oi < V; ++oi) {
+            if (v_col[oi * 4 + 3] < -1.5f) { has_oak_verts = true; break; }
+        }
+    }
     const bool use_ub_pv = (V <= V2_MAX_UB_VERTS);
+    // Packed row-ymask visibility metadata (tid u16 + u32 meta) when vertical tile count <=16
+    // and a spare per-core workspace slot (255) is available for the row shortlist.
+    const bool use_ymask_rows = (tiles_y <= 16) && (tiles_x < 256);
     const float fW = static_cast<float>(W);
     const float fH = static_cast<float>(H);
     const int32_t k_use = asc_imin(P, 3);
@@ -563,6 +641,12 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
 
     int32_t active_dyn_cam_i = -1;
     int32_t vis_cnt = 0;
+    int32_t cached_row_list_cam = -1;
+    int32_t cached_row_list_ty = -1;
+    int32_t row_list_cnt = 0;
+    __gm__ uint16_t* row_scratch_tid = reinterpret_cast<__gm__ uint16_t*>(
+        core_ws_gm + size_t(MAX_BATCH_TILES - 1) * size_t(TILE_WS_STRIDE));
+    __gm__ uint16_t* row_scratch_xs = row_scratch_tid + V2_MAX_UB_VIS_TRIS;
     int32_t sh_rig_cnt = 0;
     int32_t active_sh_world_i = -1;
     bool out_mte3_pending = false;
@@ -604,7 +688,7 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 int32_t lc = num_bc++;
                 win_done_mask |= (1u << static_cast<uint32_t>(wi));
                 bc_cam_i[lc] = cand_cam;
-                SpatialRTAscendCam c_built = build_camera_inline(cam_deg, nullptr, cand_cam, W, fov_deg, cams_per_world);
+                SpatialRTAscendCam c_built = build_camera_inline(cam_deg, nullptr, cand_cam, W, H, fov_deg, cams_per_world, cam_intrinsics);
                 store_cam_ub(bc_cam_f, bc_cam_wi, lc, c_built);
 
                 if (!has_cached_eye || c_built.eye[0] != cached_ex || c_built.eye[1] != cached_ey || c_built.eye[2] != cached_ez) {
@@ -638,11 +722,15 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 }
             }
         } else {
-            int32_t cand_cam = static_cast<int32_t>(cursor / size_t(tiles_y));
-            int32_t ty = static_cast<int32_t>(cursor % size_t(tiles_y));
+            const size_t row_job = cursor / size_t(row_chunks);
+            const int32_t chunk_i = static_cast<int32_t>(cursor % size_t(row_chunks));
+            int32_t cand_cam = static_cast<int32_t>(row_job / size_t(tiles_y));
+            int32_t ty = static_cast<int32_t>(row_job % size_t(tiles_y));
+            const int32_t tx_chunk_lo = (chunk_i * tiles_x) / row_chunks;
+            const int32_t tx_chunk_hi = ((chunk_i + 1) * tiles_x) / row_chunks;
             num_bc = 1;
             bc_cam_i[0] = cand_cam;
-            SpatialRTAscendCam c_built = build_camera_inline(cam_deg, nullptr, cand_cam, W, fov_deg, cams_per_world);
+            SpatialRTAscendCam c_built = build_camera_inline(cam_deg, nullptr, cand_cam, W, H, fov_deg, cams_per_world, cam_intrinsics);
             store_cam_ub(bc_cam_f, bc_cam_wi, 0, c_built);
 
             if (!has_cached_eye || c_built.eye[0] != cached_ex || c_built.eye[1] != cached_ey || c_built.eye[2] != cached_ez) {
@@ -665,18 +753,19 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 bc_ppos_f[kk * 3 + 2] = cached_ppos[kk].z;
             }
 
-            int32_t tx_end = asc_imin(tiles_x, sub_tx_cursor + MAX_BATCH_TILES);
-            for (int32_t tx = sub_tx_cursor; tx < tx_end; ++tx) {
+            const int32_t tx_start = tx_chunk_lo + sub_tx_cursor;
+            const int32_t tx_end = asc_imin(tx_chunk_hi, tx_start + MAX_BATCH_TILES);
+            for (int32_t tx = tx_start; tx < tx_end; ++tx) {
                 bt_lc_u8[num_bt] = 0u;
                 bt_tx_u8[num_bt] = static_cast<uint8_t>(tx);
                 bt_ty_u8[num_bt] = static_cast<uint8_t>(ty);
                 ++num_bt;
             }
-            if (tx_end >= tiles_x) {
+            if (tx_end >= tx_chunk_hi) {
                 sub_tx_cursor = 0;
                 ++cursor;
             } else {
-                sub_tx_cursor = tx_end;
+                sub_tx_cursor = tx_end - tx_chunk_lo;
             }
         }
 
@@ -690,10 +779,10 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 const int32_t lc = static_cast<int32_t>(bt_lc_u8[bt]);
                 const int32_t tx = static_cast<int32_t>(bt_tx_u8[bt]);
                 const int32_t ty = static_cast<int32_t>(bt_ty_u8[bt]);
-                const SpatialRTAscendCam c = load_cam_ub(bc_cam_f, bc_cam_wi, lc);
+                const SpatialRTAscendCam c = load_cam_ub(bc_cam_f, bc_cam_wi, lc, cam_intrinsics, bc_cam_i[lc], W, H);
                 const int32_t pid1 = bc_pidx[lc * 3 + 1];
-                const float rx_c = (static_cast<float>(tx * 16 + 8) - 0.5f * fW) / c.focal;
-                const float ry_c = (0.5f * fH - static_cast<float>(ty * 16 + 8)) / c.focal;
+                const float rx_c = (static_cast<float>(tx * 16 + 8) - c.cx) / c.focal;
+                const float ry_c = (c.cy - static_cast<float>(ty * 16 + 8)) / c.focal;
                 AscFloat3 dc = {
                     c.fwd[0] + rx_c * c.right[0] + ry_c * c.up[0],
                     c.fwd[1] + rx_c * c.right[1] + ry_c * c.up[1],
@@ -718,15 +807,15 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 const int32_t lc = static_cast<int32_t>(bt_lc_u8[bt]);
                 const int32_t tx = static_cast<int32_t>(bt_tx_u8[bt]);
                 const int32_t ty = static_cast<int32_t>(bt_ty_u8[bt]);
-                const SpatialRTAscendCam cam = load_cam_ub(bc_cam_f, bc_cam_wi, lc);
+                const SpatialRTAscendCam cam = load_cam_ub(bc_cam_f, bc_cam_wi, lc, cam_intrinsics, bc_cam_i[lc], W, H);
                 const int32_t pid1 = bc_pidx[lc * 3 + 1];
                 const AscFloat3 fwd   = {cam.fwd[0], cam.fwd[1], cam.fwd[2]};
                 const AscFloat3 right = {cam.right[0], cam.right[1], cam.right[2]};
                 const AscFloat3 up    = {cam.up[0], cam.up[1], cam.up[2]};
                 const float inv_focal = 1.0f / cam.focal;
 
-                const TileRayConeBounds cone = compute_tile_ray_cone_bounds(tx, ty, fW, fH, inv_focal, fwd, right, up);
-                generate_tile_rays_256(tx, ty, fW, fH, inv_focal, fwd, right, up, t_dx, t_dy, t_dz, t_cos, sf);
+                const TileRayConeBounds cone = compute_tile_ray_cone_bounds(tx, ty, fW, fH, inv_focal, fwd, right, up, cam.cx, cam.cy);
+                generate_tile_rays_256(tx, ty, fW, fH, inv_focal, fwd, right, up, t_dx, t_dy, t_dz, t_cos, sf, cam.cx, cam.cy);
                 sample_probe_depth_nn_256(cube_cache, probes_rad_cm, pid1, S, cone.fmask_ray, t_dx, t_dy, t_dz, ts_ar, sf);
 
                 AscendC::GlobalTensor<float> gm_ws;
@@ -751,13 +840,13 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 const int32_t lc = static_cast<int32_t>(bt_lc_u8[bt]);
                 const int32_t tx = static_cast<int32_t>(bt_tx_u8[bt]);
                 const int32_t ty = static_cast<int32_t>(bt_ty_u8[bt]);
-                const SpatialRTAscendCam c = load_cam_ub(bc_cam_f, bc_cam_wi, lc);
+                const SpatialRTAscendCam c = load_cam_ub(bc_cam_f, bc_cam_wi, lc, cam_intrinsics, bc_cam_i[lc], W, H);
                 const int32_t ps = lc * 3 + k_slot;
                 const int32_t pid = bc_pidx[ps];
                 const AscFloat3 pk = {bc_ppos_f[ps * 3 + 0], bc_ppos_f[ps * 3 + 1], bc_ppos_f[ps * 3 + 2]};
 
-                const float rx_c = (static_cast<float>(tx * 16 + 8) - 0.5f * fW) / c.focal;
-                const float ry_c = (0.5f * fH - static_cast<float>(ty * 16 + 8)) / c.focal;
+                const float rx_c = (static_cast<float>(tx * 16 + 8) - c.cx) / c.focal;
+                const float ry_c = (c.cy - static_cast<float>(ty * 16 + 8)) / c.focal;
                 AscFloat3 dc = {
                     c.fwd[0] + rx_c * c.right[0] + ry_c * c.up[0],
                     c.fwd[1] + rx_c * c.right[1] + ry_c * c.up[1],
@@ -792,7 +881,7 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 const int32_t tx = static_cast<int32_t>(bt_tx_u8[bt]);
                 const int32_t ty = static_cast<int32_t>(bt_ty_u8[bt]);
                 const int32_t cam_i = bc_cam_i[lc];
-                const SpatialRTAscendCam cam = load_cam_ub(bc_cam_f, bc_cam_wi, lc);
+                const SpatialRTAscendCam cam = load_cam_ub(bc_cam_f, bc_cam_wi, lc, cam_intrinsics, bc_cam_i[lc], W, H);
                 const int32_t ps  = lc * 3 + k_slot;
                 const int32_t pid = bc_pidx[ps];
                 const float pw    = bc_pw[ps];
@@ -805,11 +894,11 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 const float inv_focal = 1.0f / cam.focal;
 
                 const TileRayConeBounds cone = compute_tile_ray_cone_bounds(
-                    tx, ty, fW, fH, inv_focal, fwd, right, up
+                    tx, ty, fW, fH, inv_focal, fwd, right, up, cam.cx, cam.cy
                 );
                 generate_tile_rays_256(
                     tx, ty, fW, fH, inv_focal, fwd, right, up,
-                    t_dx, t_dy, t_dz, t_cos, sf
+                    t_dx, t_dy, t_dz, t_cos, sf, cam.cx, cam.cy
                 );
 
                 // Drain previous tile's 2 KB MTE3 store (~2 ns, already complete) before reusing w_b1/w_b4!
@@ -821,6 +910,52 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                 if (uhd_direct_cube) {
                     const int32_t tile_w_u = asc_imin(VEC_TILE_SZ, W - tx * VEC_TILE_SZ);
                     const int32_t tile_h_u = asc_imin(VEC_TILE_SZ, H - ty * VEC_TILE_SZ);
+                    bool uhd_simd_failed = false;
+                    if (uhd_simd_ok) {
+                        cube_cache.strip_overflow = false;
+                        const int32_t p0_i = bc_pidx[lc * 3 + 0];
+                        if (k_use > 1) {
+                            nn_exact(cube_cache, probes_rad_cm, bc_pidx[lc * 3 + 1], S,
+                                     cone.fmask_ray, t_dx, t_dy, t_dz, ts_be, sf, uhd_uscr);
+                            nn_exact(cube_cache, probes_rad_cm, p0_i, S,
+                                     cone.fmask_ray, t_dx, t_dy, t_dz, w_b0, sf, uhd_uscr);
+                            if (cube_cache.strip_overflow) {
+                                uhd_simd_failed = true;
+                            } else {
+                                VMin4(w_b0, w_b0, ts_be); VAdds4(w_b1, w_b0, 0.0f);
+                            }
+                        } else {
+                            nn_exact(cube_cache, probes_rad_cm, p0_i, S,
+                                     cone.fmask_ray, t_dx, t_dy, t_dz, w_b1, sf, uhd_uscr);
+                            if (cube_cache.strip_overflow) uhd_simd_failed = true;
+                        }
+                        if (!uhd_simd_failed) {
+                            for (int32_t kk = 0; kk < k_use; ++kk) {
+                                if (kk == 1) {
+                                    nn_exact(cube_cache, probes_rad_cm, bc_pidx[lc * 3 + 1], S,
+                                             cone.fmask_ray, t_dx, t_dy, t_dz, w_b0, sf, uhd_uscr);
+                                    if (cube_cache.strip_overflow) { uhd_simd_failed = true; break; }
+                                    VAdds4(w_b1, w_b0, 0.0f);
+                                } else if (kk == 2) {
+                                    nn_exact(cube_cache, probes_rad_cm, bc_pidx[lc * 3 + 2], S,
+                                             cone.fmask_ray, t_dx, t_dy, t_dz, w_b0, sf, uhd_uscr);
+                                    if (cube_cache.strip_overflow) { uhd_simd_failed = true; break; }
+                                    VAdds4(w_b1, w_b0, 0.0f);
+                                }
+                                const int32_t ps_k = lc * 3 + kk;
+                                const int32_t pid_k = bc_pidx[ps_k];
+                                const float pw_k = bc_pw[ps_k];
+                                const AscFloat3 pk_k = {
+                                    bc_ppos_f[ps_k * 3 + 0], bc_ppos_f[ps_k * 3 + 1], bc_ppos_f[ps_k * 3 + 2]
+                                };
+                                trace_exact(cube_cache, probes_rgb, probes_rad_cm, pid_k, pk_k, pw_k,
+                                            S, eye, cone, t_dx, t_dy, t_dz, w_b1, w_b2, w_b4, w_b0, w_b3,
+                                            ts_ar, ts_ag, ts_ab, ts_aw, ts_bt, ts_be, kk == 0, sf, uhd_uscr);
+                                if (cube_cache.strip_overflow) { uhd_simd_failed = true; break; }
+                            }
+                        }
+                    }
+                    if (!uhd_simd_ok || uhd_simd_failed) {
                     AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
                     AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
                     for (int32_t ly = 0; ly < tile_h_u; ++ly) {
@@ -864,6 +999,7 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                     }
                     AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
                     AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+                    }
                 } else if (is_first) {
                     if (has_d1_preseed) {
                         AscendC::GlobalTensor<float> gm_ws;
@@ -983,8 +1119,9 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                             // Inline zero-ABI-spill contact shadow (wx=w_b0, wy=w_b1, wz=w_b4 computed directly in caller!)
                             VMul4(w_b4, t_dz, ts_bt);
                             VAdds4(w_b4, w_b4, cam.eye[2]);
-                            float zmn, zmx, wz_min, wz_max;
-                            vec_min_max_256(best_z, sf.red, zmn, zmx);
+                            float wz_min, wz_max;
+                            // r5 S1: zmx never consumed -> min-only chain (0-ULP)
+                            const float zmn = vec_min_only_256(best_z, sf.red);
                             if (zmn < 2200.0f) {
                                 vec_min_max_256(w_b4, sf.red, wz_min, wz_max);
                                 if (wz_max > ub_sh_rig_f[4] && wz_min < ub_sh_rig_f[5]) {
@@ -1083,26 +1220,58 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                             project_and_shade_verts_simd(
                                 V, L, W, H, exp_scale, cam,
                                 v_pos, v_nrm, v_col, v_link, poses,
+                                link_mat_dr, world_light_dr,
                                 ub_pv_f, cam_pv_gm_f, use_ub_pv, ub_link_mat_f, sf
                             );
                             prefilter_cam_triangles_v2(
                                 T, W, H, tiles_x, tiles_y, tris, ub_pv_f, cam_pv_gm_f, use_ub_pv,
-                                ub_vis_tid_u16, ub_vis_bbox, vis_cnt
+                                ub_vis_tid_u16, ub_vis_bbox, vis_cnt, use_ymask_rows
                             );
                         }
 
                         if (vis_cnt > 0) {
                             uint16_t loc_tile_tri_ids[256];
                             int32_t tile_tri_cnt = 0;
-                            for (int32_t vi = 0; vi < vis_cnt; ++vi) {
-                                uint32_t bb = ub_vis_bbox[vi];
-                                int32_t tx0 = static_cast<int32_t>(bb & 0xFFu);
-                                int32_t tx1 = static_cast<int32_t>((bb >> 8) & 0xFFu);
-                                int32_t ty0 = static_cast<int32_t>((bb >> 16) & 0xFFu);
-                                int32_t ty1 = static_cast<int32_t>((bb >> 24) & 0xFFu);
-                                if (tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1) {
-                                    if (tile_tri_cnt < 256) {
-                                        loc_tile_tri_ids[tile_tri_cnt++] = ub_vis_tid_u16[vi];
+                            if (use_ymask_rows) {
+                                // Row-level ymask filter: scan vis list once per row (not per tile),
+                                // then per tile only scan the row subset by x-span. Preserves original
+                                // tid order => bit-identical rasterization.
+                                if (cam_i != cached_row_list_cam || ty != cached_row_list_ty) {
+                                    cached_row_list_cam = cam_i;
+                                    cached_row_list_ty = ty;
+                                    const uint32_t rbit = 1u << static_cast<uint32_t>(ty);
+                                    int32_t cnt = 0;
+                                    for (int32_t vi = 0; vi < vis_cnt; ++vi) {
+                                        const uint32_t meta = ub_vis_bbox[vi];
+                                        if ((meta & 0xFFFFu) & rbit) {
+                                            row_scratch_tid[cnt] = ub_vis_tid_u16[vi];
+                                            row_scratch_xs[cnt] = static_cast<uint16_t>((meta >> 16) & 0xFFFFu);
+                                            ++cnt;
+                                        }
+                                    }
+                                    row_list_cnt = cnt;
+                                }
+                                for (int32_t ri = 0; ri < row_list_cnt; ++ri) {
+                                    const uint16_t xs = row_scratch_xs[ri];
+                                    const int32_t tx0 = static_cast<int32_t>(xs & 0xFFu);
+                                    const int32_t tx1 = static_cast<int32_t>((xs >> 8u) & 0xFFu);
+                                    if (tx >= tx0 && tx <= tx1) {
+                                        if (tile_tri_cnt < 256) {
+                                            loc_tile_tri_ids[tile_tri_cnt++] = row_scratch_tid[ri];
+                                        }
+                                    }
+                                }
+                            } else {
+                                for (int32_t vi = 0; vi < vis_cnt; ++vi) {
+                                    uint32_t bb = ub_vis_bbox[vi];
+                                    int32_t tx0 = static_cast<int32_t>(bb & 0xFFu);
+                                    int32_t tx1 = static_cast<int32_t>((bb >> 8) & 0xFFu);
+                                    int32_t ty0 = static_cast<int32_t>((bb >> 16) & 0xFFu);
+                                    int32_t ty1 = static_cast<int32_t>((bb >> 24) & 0xFFu);
+                                    if (tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1) {
+                                        if (tile_tri_cnt < 256) {
+                                            loc_tile_tri_ids[tile_tri_cnt++] = ub_vis_tid_u16[vi];
+                                        }
                                     }
                                 }
                             }
@@ -1113,15 +1282,18 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
                                 VAdds4(v_sy, sf.ly_base, static_cast<float>(py_start));
 
                                 rasterize_tile_triangles_256(
-                                    tile_tri_cnt, loc_tile_tri_ids, nullptr, 0,
+                                    tile_tri_cnt, loc_tile_tri_ids,
                                     tris, ub_pv_f, cam_pv_gm_f, use_ub_pv, px_start, py_start,
                                     v_sx, v_sy, best_z, ts_ar, ts_ag, ts_ab, best_mat, sf
                                 );
 
-                                apply_oak_material_tile_256(
-                                    px_start, py_start, tile_w, tile_h, W, H, L, cam.world_idx, cam, poses,
-                                    best_z, best_mat, ts_ar, ts_ag, ts_ab, sf
-                                );
+                                if (has_oak_verts) {
+                                    apply_oak_material_tile_256(
+                                        px_start, py_start, tile_w, tile_h, W, H, L, cam.world_idx, cam, poses,
+                                        world_table_dr,
+                                        best_z, best_mat, ts_ar, ts_ag, ts_ab, sf
+                                    );
+                                }
                             }
                         }
                     }

@@ -1,0 +1,58 @@
+{
+  "no_final_rgb_static": {
+    "duration_ms": 52.278,
+    "aiv_ms": 49.835,
+    "vec_ms": 39.775,
+    "scalar_ms": 11.144,
+    "mte2_ms": 1.447,
+    "mte3_ms": 0.771
+  },
+  "no_prefilter_a_dyn": {
+    "duration_ms": 4.818,
+    "aiv_ms": 4.57,
+    "vec_ms": 2.383,
+    "scalar_ms": 2.148,
+    "mte2_ms": 0.03,
+    "mte3_ms": 0.2
+  },
+  "no_prefilter_dyn": {
+    "duration_ms": 66.627,
+    "aiv_ms": 63.383,
+    "vec_ms": 47.323,
+    "scalar_ms": 14.403,
+    "mte2_ms": 4.131,
+    "mte3_ms": 0.771
+  },
+  "no_raster_a_dyn": {
+    "duration_ms": 9.541,
+    "aiv_ms": 9.137,
+    "vec_ms": 2.383,
+    "scalar_ms": 6.819,
+    "mte2_ms": 0.03,
+    "mte3_ms": 0.2
+  },
+  "no_raster_dyn": {
+    "duration_ms": 79.848,
+    "aiv_ms": 76.261,
+    "vec_ms": 47.326,
+    "scalar_ms": 27.281,
+    "mte2_ms": 4.125,
+    "mte3_ms": 0.771
+  },
+  "no_trace_dyn": {
+    "duration_ms": 33.581,
+    "aiv_ms": 32.265,
+    "vec_ms": 13.971,
+    "scalar_ms": 20.328,
+    "mte2_ms": 0.873,
+    "mte3_ms": 0.772
+  },
+  "no_trace_static": {
+    "duration_ms": 10.831,
+    "aiv_ms": 10.382,
+    "vec_ms": 6.1,
+    "scalar_ms": 4.317,
+    "mte2_ms": 0.875,
+    "mte3_ms": 0.773
+  }
+}

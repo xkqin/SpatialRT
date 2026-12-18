@@ -28,7 +28,13 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import os as _os
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_VARIANT_DIR = _REPO_ROOT / "verifier" / f"build_{_os.environ.get('SPATIALRT_VARIANT', 'current')}"
+if (_VARIANT_DIR / "spatialrt_ascend.py").exists():
+    sys.path.insert(0, str(_VARIANT_DIR))
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from spatialrt_ascend import AscendRuntime, SplitSpaceAscendSensor
 
 

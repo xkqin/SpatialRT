@@ -1,0 +1,86 @@
+{
+  "_comment": "Initial gates for SpatialRT Ascend verifier. Calibrate against a frozen baseline receipt.",
+  "analytic": {
+    "constant_probe": {
+      "rgb_abs_err_max": 0.001,
+      "depth_abs_err_m_max": 0.002
+    },
+    "constant_probe_legacy_loose": {
+      "_comment": "Pre-author-guide loose thresholds kept for reference only.",
+      "rgb_abs_err_max": 0.02,
+      "depth_abs_err_m_max": 0.03
+    },
+    "mode_a_bg_copy": {
+      "rgb_max_abs_u8": 2,
+      "depth_abs_err_m_max": 0.01
+    }
+  },
+  "determinism": {
+    "repeat": 3,
+    "require_bit_identical": true
+  },
+  "batch_invariance": {
+    "repeats": [
+      1,
+      8,
+      64
+    ],
+    "max_abs_diff": 0.001
+  },
+  "golden": {
+    "_comment": "Placeholder gates; only used when --golden provides case tensors. See docs/ascend_analysis/05_validation_plan.md.",
+    "mode_b_dynamic_f16": {
+      "psnr_db_min": 60.0,
+      "within_1_u8_pct_min": 99.0,
+      "depth_mae_mm_max": 60.0,
+      "exact_fp16_bit_match_pct_min": 85.0
+    },
+    "mode_b_static_f16": {
+      "psnr_db_min": 65.0,
+      "within_1_u8_pct_min": 99.5,
+      "depth_mae_mm_max": 60.0,
+      "exact_fp16_bit_match_pct_min": 85.0
+    },
+    "mode_a_dynamic_f16": {
+      "psnr_db_min": 30.0,
+      "within_1_u8_pct_min": 85.0,
+      "depth_mae_mm_max": 0.05,
+      "exact_fp16_bit_match_pct_min": 85.0
+    },
+    "mode_a_static_f16": {
+      "psnr_db_min": 80.0,
+      "within_1_u8_pct_min": 99.9,
+      "depth_mae_mm_max": 0.05,
+      "exact_fp16_bit_match_pct_min": 85.0
+    }
+  },
+  "perf": {
+    "regression_ratio_max": 1.05
+  },
+  "guide_analytic": {
+    "constant_probe": {
+      "rgb_abs_err_max": 0.001,
+      "depth_abs_err_m_max": 0.002
+    }
+  },
+  "functional": {
+    "batch_sizes": [
+      1,
+      32,
+      256,
+      1024
+    ],
+    "whole_vs_chunk_batch": 1024,
+    "whole_vs_chunk_chunks": 4,
+    "l2_large_batch": 8192,
+    "l2_large_batch_chunks": 4,
+    "max_batch": 65535,
+    "fail_closed_res": 16,
+    "multi_world_cams_per_world": [
+      1,
+      2
+    ],
+    "shared_edge_min_mesh_pixels": 400,
+    "shared_edge_max_bg_pixels_inside": 0
+  }
+}

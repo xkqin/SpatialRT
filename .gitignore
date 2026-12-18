@@ -68,3 +68,14 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Ascend validation artifacts and locally downloaded reference assets
+verifier/results/
+verifier/build_*/
+verifier/compare/spatialworld_data/
+verifier/compare/SpatialRT_RTX4090_Render_Golden_v1.0/
+verifier/compare/*.zip
+verifier/profiling/stable_s169_exact/
+verifier/profiling/uhd_exact_simd.h
+verifier/opt6_src/
+verifier/opt_final_src/

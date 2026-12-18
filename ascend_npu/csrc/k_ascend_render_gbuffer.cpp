@@ -15,7 +15,8 @@ using namespace spatialrt_ascend_v2;
 constexpr int32_t GB_MAX_UB_VERTS     = 1024; // 32,768 B in UB
 constexpr int32_t GB_MAX_UB_VIS_TRIS  = 1024; // Zero truncation up to 1,024 visible triangles per camera/row/tile!
 constexpr int32_t GB_MAX_STRIP_W      = 256;  // Full-strip MTE2 burst up to 256px wide (16 KB depth + 12 KB RGB)
-constexpr int32_t GB_PRELOAD_TRIS     = 64;   //  5,120 B in UB
+constexpr int32_t GB_TILEIDX_CAP      = 4096; //  8,192 B per-cam tile-partition index in UB (r3 L-F)
+constexpr int32_t GB_TILEIDX_MAX_TPC  = 256;   // tile buckets only when tiles_per_cam <= 256 (stack offsets)
 
 __aicore__ inline void prefilter_cam_triangles_ymask_gb(
     int32_t T,
@@ -30,7 +31,10 @@ __aicore__ inline void prefilter_cam_triangles_ymask_gb(
     __ubuf__ int32_t* ub_vis_tid,
     __ubuf__ uint16_t* ub_vis_xspan,
     __ubuf__ uint32_t* ub_vis_ymask,
-    int32_t& out_vis_cnt
+    int32_t& out_vis_cnt,
+    __ubuf__ uint16_t* ub_vis_yspan = nullptr,
+    uint16_t* tile_cnt = nullptr,
+    int32_t* out_mem_total = nullptr
 ) {
     int32_t cnt = 0;
     const float fW = static_cast<float>(W);
@@ -68,9 +72,24 @@ __aicore__ inline void prefilter_cam_triangles_ymask_gb(
         }
 
         if (cnt < GB_MAX_UB_VIS_TRIS) {
+            // r3 L-E/L-F: xspan = tx0|dtx<<8, yspan = ty0|dty<<8 (span re-derivation
+            // without ctz/clz over ymask)
             ub_vis_tid[cnt]   = tid;
-            ub_vis_xspan[cnt] = static_cast<uint16_t>((tx0 & 0xFFu) | ((tx1 & 0xFFu) << 8u));
+            ub_vis_xspan[cnt] = static_cast<uint16_t>((tx0 & 0xFFu) | (((tx1 - tx0) & 0xFFu) << 8u));
             ub_vis_ymask[cnt] = ymask;
+            if (ub_vis_yspan != nullptr) {
+                ub_vis_yspan[cnt] = static_cast<uint16_t>((ty0 & 0xFFu) | (((ty1 - ty0) & 0xFFu) << 8u));
+            }
+            if (tile_cnt != nullptr) {
+                // r3 L-F counting: exact tile-span membership (same predicate the
+                // legacy row+tile scans apply, so bucket slices reproduce the same
+                // short lists in the same ascending-vis order)
+                for (int32_t cty = ty0; cty <= ty1; ++cty) {
+                    const int32_t base = cty * tiles_x;
+                    for (int32_t ctx = tx0; ctx <= tx1; ++ctx) ++tile_cnt[base + ctx];
+                }
+                if (out_mem_total != nullptr) *out_mem_total += (ty1 - ty0 + 1) * (tx1 - tx0 + 1);
+            }
             ++cnt;
         }
     }
@@ -106,13 +125,16 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_tile;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_pv;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_vis;
-    AscendC::TBuf<AscendC::TPosition::VECCALC> buf_tris;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> buf_tileidx; // r3 L-F per-cam tile partition
+    AscendC::TBuf<AscendC::TPosition::VECCALC> buf_yspan;   // r3 L-F per-vis ty0|dty<<8
 
     pipe.InitBuffer(buf_vec,  VEC_SCRATCH_BYTES);
     pipe.InitBuffer(buf_tile, 40960);
     pipe.InitBuffer(buf_pv,   GB_MAX_UB_VERTS * 32);
     pipe.InitBuffer(buf_vis,  22016);
-    pipe.InitBuffer(buf_tris, GB_PRELOAD_TRIS * 80);
+    // r3 L-F: +8,192 + 2,048 B; UB total 126,816 -> 137,056 B < 184 KB TMP_UB_OFFSET
+    pipe.InitBuffer(buf_tileidx, GB_TILEIDX_CAP * 2);
+    pipe.InitBuffer(buf_yspan,   GB_MAX_UB_VIS_TRIS * 2);
 
     VecScratchFile sf;
     sf.init(buf_vec);
@@ -140,7 +162,8 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
     __ubuf__ uint16_t* ub_row_xspan   = reinterpret_cast<__ubuf__ uint16_t*>(vis_phy + 14336u);//  2,048 B (14336..16383)
     __ubuf__ int32_t* ub_tile_tri_ids = reinterpret_cast<__ubuf__ int32_t*>(vis_phy + 16384u); //  4,096 B (16384..20479)
     __ubuf__ float* ub_link_mat_f     = reinterpret_cast<__ubuf__ float*>(vis_phy + 20480u);   //  1,536 B (20480..22015)
-    __ubuf__ float* ub_tile_tris_f    = reinterpret_cast<__ubuf__ float*>(buf_tris.Get<uint8_t>().GetPhyAddr());
+    __ubuf__ uint16_t* ub_tileidx     = reinterpret_cast<__ubuf__ uint16_t*>(buf_tileidx.Get<uint8_t>().GetPhyAddr()); // r3 L-F
+    __ubuf__ uint16_t* ub_vis_yspan   = reinterpret_cast<__ubuf__ uint16_t*>(buf_yspan.Get<uint8_t>().GetPhyAddr());   // r3 L-F
 
     __gm__ const SpatialRTAscendParams* prm = reinterpret_cast<__gm__ const SpatialRTAscendParams*>(params_gm);
     const int32_t N_cams = prm->N_cams;
@@ -179,8 +202,9 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
     const int32_t bidx = AscendC::GetBlockIdx();
     const int32_t bnum = AscendC::GetBlockNum();
 
-    const bool whole_cam_jobs = (N_cams >= bnum);
-    const size_t total_jobs = whole_cam_jobs ? size_t(N_cams) : (size_t(N_cams) * size_t(tiles_y));
+    // Row-grained jobs (profiling ablation: bit-identical and better balanced; N64 +8%).
+    const bool whole_cam_jobs = false;
+    const size_t total_jobs = size_t(N_cams) * size_t(tiles_y);
     const size_t jobs_per_core = (total_jobs + size_t(bnum) - 1) / size_t(bnum);
     const size_t job_begin = size_t(bidx) * jobs_per_core;
     const size_t job_end = (job_begin + jobs_per_core < total_jobs) ? (job_begin + jobs_per_core) : total_jobs;
@@ -189,7 +213,18 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
     SpatialRTAscendCam cam;
     int32_t vis_cnt = 0;
     const bool has_dyn = (V > 0 && T > 0);
+    bool has_oak_verts = false;
+    if (has_dyn) {
+        for (int32_t oi = 0; oi < V; ++oi) {
+            if (v_col[oi * 4 + 3] < -1.5f) { has_oak_verts = true; break; }
+        }
+    }
     const bool use_ub_pv = (V <= GB_MAX_UB_VERTS);
+    // r3 L-F per-cam tile partition state (full ty domain when tiles_y <= 32)
+    uint16_t tile_cnt_s[GB_TILEIDX_MAX_TPC];  // counting (prefilter), stack
+    int32_t tile_off[GB_TILEIDX_MAX_TPC + 1];
+    int32_t tile_cur[GB_TILEIDX_MAX_TPC];
+    bool tile_part = false;
     const bool fast_full_strip = (W <= GB_MAX_STRIP_W) && ((W & 7) == 0);
     const float fW = static_cast<float>(W);
     const float fH = static_cast<float>(H);
@@ -207,17 +242,61 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
 
         if (cam_i != cached_cam_i) {
             cached_cam_i = cam_i;
-            cam = build_camera_inline(cam_deg, bg_indices, cam_i, W, fov_deg, cams_per_world);
+            cam = build_camera_inline(cam_deg, bg_indices, cam_i, W, H, fov_deg, cams_per_world, nullptr);
             if (has_dyn) {
                 project_and_shade_verts_simd(
                     V, L, W, H, exp_scale, cam,
                     v_pos, v_nrm, v_col, v_link, poses,
+                    nullptr, nullptr,
                     ub_pv_f, cam_pv_gm_f, use_ub_pv, ub_link_mat_f, sf
                 );
+                // r3 L-F: tile-partition the vis list. Membership predicate is the
+                // exact same (ty in [ty0,ty1]) && (tx in [tx0,tx1]) the legacy
+                // row-scan + tile-scan chain applies; stable scatter by ascending
+                // vis index keeps each bucket in the identical order, so bucket
+                // slices ARE the legacy tile short lists -> 0-ULP.
+                tile_part = false;
+                const bool tile_part_ok = (tiles_y <= 32) &&
+                                          (tiles_x * tiles_y <= GB_TILEIDX_MAX_TPC);
+                int32_t mem_total = 0;
+                if (tile_part_ok) {
+                    for (int32_t tt = 0; tt < tiles_x * tiles_y; ++tt) tile_cnt_s[tt] = 0u;
+                }
                 prefilter_cam_triangles_ymask_gb(
                     T, W, H, tiles_x, tiles_y, tris, ub_pv_f, cam_pv_gm_f, use_ub_pv,
-                    ub_vis_tid, ub_vis_xspan, ub_vis_ymask, vis_cnt
+                    ub_vis_tid, ub_vis_xspan, ub_vis_ymask, vis_cnt,
+                    tile_part_ok ? ub_vis_yspan : nullptr,
+                    tile_part_ok ? tile_cnt_s : nullptr,
+                    &mem_total
                 );
+                if (tile_part_ok && vis_cnt > 0 && mem_total <= GB_TILEIDX_CAP) {
+                    // prefix: counts -> starts (tile_off) + scatter cursors (tile_cur)
+                    int32_t acc = 0;
+                    const int32_t tpc = tiles_x * tiles_y;
+                    for (int32_t tt = 0; tt < tpc; ++tt) {
+                        tile_off[tt] = acc;
+                        tile_cur[tt] = acc;
+                        acc += static_cast<int32_t>(tile_cnt_s[tt]);
+                    }
+                    tile_off[tpc] = acc;  // end sentinel
+                    // stable scatter (ascending vis index)
+                    for (int32_t vi = 0; vi < vis_cnt; ++vi) {
+                        const uint16_t xs = ub_vis_xspan[vi];
+                        const uint16_t ys = ub_vis_yspan[vi];
+                        const int32_t tx0 = static_cast<int32_t>(xs & 0xFFu);
+                        const int32_t dtx = static_cast<int32_t>(xs >> 8u);
+                        const int32_t ty0 = static_cast<int32_t>(ys & 0xFFu);
+                        const int32_t dty = static_cast<int32_t>(ys >> 8u);
+                        for (int32_t cty = ty0; cty <= ty0 + dty; ++cty) {
+                            const int32_t base = cty * tiles_x;
+                            for (int32_t ctx = tx0; ctx <= tx0 + dtx; ++ctx) {
+                                // Store the triangle ID (same as legacy row path), not vis index vi.
+                                ub_tileidx[tile_cur[base + ctx]++] = static_cast<uint16_t>(ub_vis_tid[vi]);
+                            }
+                        }
+                    }
+                    tile_part = true;
+                }
             } else {
                 vis_cnt = 0;
             }
@@ -273,8 +352,10 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
             VAdds4(v_sy, sf.ly_base, static_cast<float>(py_start));
 
             // Pre-filter row shortlist once per `ty` strip in UB (supports up to 1,024 tris/row — zero truncation!)
+            // r3 L-F: when tile_part, bucket slices replace both the row list and the
+            // per-tile list — this whole stage is skipped.
             int32_t row_tri_cnt = 0;
-            if (has_dyn && vis_cnt > 0 && ty < 32) {
+            if (!tile_part && has_dyn && vis_cnt > 0 && ty < 32) {
                 const uint32_t rbit = (1u << static_cast<uint32_t>(ty));
                 for (int32_t vi = 0; vi < vis_cnt; ++vi) {
                     if ((ub_vis_ymask[vi] & rbit) != 0u) {
@@ -326,13 +407,13 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
 
                 // 2) Vectorized 4-Caster Contact Shadow with World-Space AABB Early-Out
                 if (L >= 12) {
-                    float zmn, zmx;
-                    vec_min_max_256(best_z, sf.red, zmn, zmx);
+                    // r5 S1: zmx never consumed -> min-only chain (0-ULP)
+                    const float zmn = vec_min_only_256(best_z, sf.red);
                     if (zmn < 380.0f) {
-                        VAdds4(sf.v[0], v_sx, -0.5f * fW);
+                        VAdds4(sf.v[0], v_sx, -cam.cx);
                         VMuls4(sf.v[0], sf.v[0], inv_focal);
                         VMuls4(sf.v[1], v_sy, -1.0f);
-                        VAdds4(sf.v[1], sf.v[1], 0.5f * fH);
+                        VAdds4(sf.v[1], sf.v[1], cam.cy);
                         VMuls4(sf.v[1], sf.v[1], inv_focal);
 
                         const auto& wx = sf.v[2];
@@ -431,36 +512,58 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
                 }
 
                 // 3) Row-Filtered Vectorized Dynamic Mesh Z-Buffer Rasterization + Oak Material (0 stack arrays!)
-                if (row_tri_cnt > 0) {
+                // r3 L-F: tile_part bucket slice IS the legacy short list (same
+                // membership predicate, same ascending-vis order) -> rasterize reads
+                // it directly, no per-tile list build.
+                if (tile_part) {
+                    const int32_t tt = ty * tiles_x + tx;
+                    const int32_t tile_tri_cnt = tile_off[tt + 1] - tile_off[tt];
+                    if (tile_tri_cnt > 0) {
+                        // r4 L1: preload bypass — prof_r4 (s25/s31/s38) measured the UB staging
+                        // round-trip as a net loss (build 4.55 + reload 3.4 vs direct 5.7
+                        // cycles/iter) because each bucket tri is consumed exactly once.
+                        // rasterize builds each tri in-loop via the identical
+                        // load_pv + make_shared_tri sequence (0-ULP; same order).
+                        rasterize_tile_triangles_256(
+                            tile_tri_cnt, &ub_tileidx[tile_off[tt]],
+                            tris, ub_pv_f, cam_pv_gm_f, use_ub_pv, px_start, py_start,
+                            v_sx, v_sy, best_z, best_r, best_g, best_b, best_mat, sf
+                        );
+
+                        if (has_oak_verts) {
+                            apply_oak_material_tile_256(
+                                px_start, py_start, tile_w, tile_h, W, H, L, world_i, cam, poses,
+                                nullptr,
+                                best_z, best_mat, best_r, best_g, best_b, sf
+                            );
+                        }
+                    }
+                } else if (row_tri_cnt > 0) {
                     int32_t tile_tri_cnt = 0;
                     for (int32_t ri = 0; ri < row_tri_cnt; ++ri) {
                         uint16_t xs = ub_row_xspan[ri];
                         int32_t tx0 = static_cast<int32_t>(xs & 0xFFu);
-                        int32_t tx1 = static_cast<int32_t>((xs >> 8u) & 0xFFu);
+                        // xspan is encoded as tx0 | dtx<<8 by prefilter (r3 L-E)
+                        int32_t tx1 = tx0 + static_cast<int32_t>((xs >> 8u) & 0xFFu);
                         if (tx >= tx0 && tx <= tx1) {
                             ub_tile_tri_ids[tile_tri_cnt++] = ub_row_tid[ri];
                         }
                     }
                     if (tile_tri_cnt > 0) {
-                        const int32_t preload_cnt = asc_imin(tile_tri_cnt, GB_PRELOAD_TRIS);
-                        for (int32_t k = 0; k < preload_cnt; ++k) {
-                            int32_t tid = ub_tile_tri_ids[k];
-                            SpatialRTAscendProjVert a = load_pv(ub_pv_f, cam_pv_gm_f, use_ub_pv, tris[tid * 3 + 0]);
-                            SpatialRTAscendProjVert b = load_pv(ub_pv_f, cam_pv_gm_f, use_ub_pv, tris[tid * 3 + 1]);
-                            SpatialRTAscendProjVert c = load_pv(ub_pv_f, cam_pv_gm_f, use_ub_pv, tris[tid * 3 + 2]);
-                            store_tri_ub(ub_tile_tris_f, k, make_shared_tri(a, b, c));
-                        }
-
+                        // r4 L1: preload bypass (same rationale as the tile_part site)
                         rasterize_tile_triangles_256(
-                            tile_tri_cnt, ub_tile_tri_ids, ub_tile_tris_f, GB_PRELOAD_TRIS,
+                            tile_tri_cnt, ub_tile_tri_ids,
                             tris, ub_pv_f, cam_pv_gm_f, use_ub_pv, px_start, py_start,
                             v_sx, v_sy, best_z, best_r, best_g, best_b, best_mat, sf
                         );
 
-                        apply_oak_material_tile_256(
-                            px_start, py_start, tile_w, tile_h, W, H, L, world_i, cam, poses,
-                            best_z, best_mat, best_r, best_g, best_b, sf
-                        );
+                        if (has_oak_verts) {
+                            apply_oak_material_tile_256(
+                                px_start, py_start, tile_w, tile_h, W, H, L, world_i, cam, poses,
+                                nullptr,
+                                best_z, best_mat, best_r, best_g, best_b, sf
+                            );
+                        }
                     }
                 } else if (has_dyn && vis_cnt > 0 && ty >= 32) {
                     int32_t tile_tri_cnt = 0;
@@ -479,14 +582,17 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
                     }
                     if (tile_tri_cnt > 0) {
                         rasterize_tile_triangles_256(
-                            tile_tri_cnt, ub_tile_tri_ids, ub_tile_tris_f, 0,
+                            tile_tri_cnt, ub_tile_tri_ids,
                             tris, ub_pv_f, cam_pv_gm_f, use_ub_pv, px_start, py_start,
                             v_sx, v_sy, best_z, best_r, best_g, best_b, best_mat, sf
                         );
-                        apply_oak_material_tile_256(
-                            px_start, py_start, tile_w, tile_h, W, H, L, world_i, cam, poses,
-                            best_z, best_mat, best_r, best_g, best_b, sf
-                        );
+                        if (has_oak_verts) {
+                            apply_oak_material_tile_256(
+                                px_start, py_start, tile_w, tile_h, W, H, L, world_i, cam, poses,
+                                nullptr,
+                                best_z, best_mat, best_r, best_g, best_b, sf
+                            );
+                        }
                     }
                 }
 

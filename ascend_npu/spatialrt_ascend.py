@@ -117,6 +117,16 @@ class AscendRuntime:
         )
         self.fn_lightfield.restype = ctypes.c_int
 
+        self.fn_lightfield_dr = self.lib.spatialrt_ascend_render_lightfield_batch_dr
+        self.fn_lightfield_dr.argtypes = (
+            [ctypes.c_void_p] * 15
+            + [ctypes.c_int] * 8
+            + [ctypes.c_float, ctypes.c_float, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            + [ctypes.c_void_p] * 4
+            + [ctypes.c_void_p]
+        )
+        self.fn_lightfield_dr.restype = ctypes.c_int
+
         self.fn_gbuffer = self.lib.spatialrt_ascend_render_gbuffer_batch
         self.fn_gbuffer.argtypes = (
             [ctypes.c_void_p] * 15
@@ -254,7 +264,18 @@ class SplitSpaceAscendSensor:
         self.cams_per_world = int(cams_per_world)
 
         self.d_ppos = NpuBuffer(rt, np.ascontiguousarray(probes_pos_cm, dtype=np.float32))
-        self.d_prgb = NpuBuffer(rt, np.ascontiguousarray(probes_rgb_u8, dtype=np.uint8))
+        # S <= 128 SIMD path uses two-plane uint16 RGB layout: plane0 = R | (G<<8), plane1 = B.
+        # S > 128 UHD scalar path keeps the original 3-byte packed RGB layout.
+        if self.S <= 128 and probes_rgb_u8.ndim == 5 and probes_rgb_u8.shape[-1] == 3:
+            u = np.ascontiguousarray(probes_rgb_u8, dtype=np.uint16)
+            lo = (u[..., 0] | (u[..., 1] << 8)).astype(np.uint16)
+            hi = u[..., 2].astype(np.uint16)
+            prgb_packed = np.concatenate(
+                [lo.reshape(self.P, 6, -1), hi.reshape(self.P, 6, -1)], axis=2
+            )
+            self.d_prgb = NpuBuffer(rt, np.ascontiguousarray(prgb_packed))
+        else:
+            self.d_prgb = NpuBuffer(rt, np.ascontiguousarray(probes_rgb_u8, dtype=np.uint8))
         self.d_prad = NpuBuffer(rt, np.ascontiguousarray(probes_rad_cm, dtype=np.float32))
 
         if mesh is not None and len(mesh.get("v_pos", ())) > 0:
@@ -326,12 +347,19 @@ class SplitSpaceAscendSensor:
         poses: Any = None,
         out: Any = None,
         stream: Any = None,
+        cam_intrinsics: Any = None,
+        link_mat_dr: Any = None,
+        world_light_dr: Any = None,
+        world_table_dr: Any = None,
     ) -> Any:
         """Render `[N_cams, H, W, 4]` FP16 RGB-D frames directly on Ascend AIV cores.
 
         If `cams_deg` is a `torch_npu` Tensor (`device.type == 'npu'`), executes zero-copy on
         `torch.npu.current_stream()` (or `stream`) and returns a `torch.float16` NPU tensor!
+        Optional Visual DR tensors (all on NPU, contiguous): cam_intrinsics [N,3],
+        link_mat_dr [Nw,L,4], world_light_dr [Nw,4], world_table_dr [Nw,8].
         """
+        has_dr = any(x is not None for x in (cam_intrinsics, link_mat_dr, world_light_dr, world_table_dr))
         is_torch_npu = hasattr(cams_deg, "data_ptr") and hasattr(cams_deg, "device") and getattr(cams_deg.device, "type", "") == "npu"
         if is_torch_npu:
             import torch
@@ -346,41 +374,69 @@ class SplitSpaceAscendSensor:
             if out is None:
                 out = torch.empty((n_cams, self.H, self.W, 4), dtype=torch.float16, device=cams_t.device)
             s_ptr = ctypes.c_void_p(int(stream if stream is not None else torch.npu.current_stream(cams_t.device).npu_stream))
-            rc = self.rt.fn_lightfield(
-                self.d_vpos.data_ptr() if self.d_vpos else 0,
-                self.d_vnrm.data_ptr() if self.d_vnrm else 0,
-                self.d_vcol.data_ptr() if self.d_vcol else 0,
-                self.d_vlnk.data_ptr() if self.d_vlnk else 0,
-                self.d_tris.data_ptr() if self.d_tris else 0,
-                self.d_ppos.data_ptr(),
-                self.d_prgb.data_ptr(),
-                self.d_prad.data_ptr(),
-                pose_ptr,
-                int(cams_t.data_ptr()),
-                0,
-                self._ensure_pv(n_cams),
-                0,
-                0,
-                int(out.data_ptr()),
-                self.P,
-                self.S,
-                n_cams,
-                self.V,
-                self.T,
-                self.L,
-                self.W,
-                self.H,
-                self.fov_deg,
-                self.exposure_scale,
-                self.shadow_mode,
-                1,
-                self.cams_per_world,
-                s_ptr,
-            )
+            if has_dr:
+                ci = cam_intrinsics.contiguous().data_ptr() if cam_intrinsics is not None else 0
+                lm = link_mat_dr.contiguous().data_ptr() if link_mat_dr is not None else 0
+                wl = world_light_dr.contiguous().data_ptr() if world_light_dr is not None else 0
+                wt = world_table_dr.contiguous().data_ptr() if world_table_dr is not None else 0
+                rc = self.rt.fn_lightfield_dr(
+                    self.d_vpos.data_ptr() if self.d_vpos else 0,
+                    self.d_vnrm.data_ptr() if self.d_vnrm else 0,
+                    self.d_vcol.data_ptr() if self.d_vcol else 0,
+                    self.d_vlnk.data_ptr() if self.d_vlnk else 0,
+                    self.d_tris.data_ptr() if self.d_tris else 0,
+                    self.d_ppos.data_ptr(),
+                    self.d_prgb.data_ptr(),
+                    self.d_prad.data_ptr(),
+                    pose_ptr,
+                    int(cams_t.data_ptr()),
+                    0,
+                    self._ensure_pv(n_cams),
+                    0,
+                    0,
+                    int(out.data_ptr()),
+                    self.P, self.S, n_cams, self.V, self.T, self.L, self.W, self.H,
+                    self.fov_deg, self.exposure_scale, self.shadow_mode, 1, self.cams_per_world,
+                    int(ci), int(lm), int(wl), int(wt), s_ptr,
+                )
+            else:
+                rc = self.rt.fn_lightfield(
+                    self.d_vpos.data_ptr() if self.d_vpos else 0,
+                    self.d_vnrm.data_ptr() if self.d_vnrm else 0,
+                    self.d_vcol.data_ptr() if self.d_vcol else 0,
+                    self.d_vlnk.data_ptr() if self.d_vlnk else 0,
+                    self.d_tris.data_ptr() if self.d_tris else 0,
+                    self.d_ppos.data_ptr(),
+                    self.d_prgb.data_ptr(),
+                    self.d_prad.data_ptr(),
+                    pose_ptr,
+                    int(cams_t.data_ptr()),
+                    0,
+                    self._ensure_pv(n_cams),
+                    0,
+                    0,
+                    int(out.data_ptr()),
+                    self.P,
+                    self.S,
+                    n_cams,
+                    self.V,
+                    self.T,
+                    self.L,
+                    self.W,
+                    self.H,
+                    self.fov_deg,
+                    self.exposure_scale,
+                    self.shadow_mode,
+                    1,
+                    self.cams_per_world,
+                    s_ptr,
+                )
             if rc != 0:
                 raise RuntimeError(f"spatialrt_ascend_render_lightfield_batch failed with rc={rc}")
             return out
 
+        if has_dr:
+            raise NotImplementedError("DR tensor arguments are only supported with torch_npu tensors.")
         cams_np = np.ascontiguousarray(cams_deg, dtype=np.float32)
         n_cams = int(cams_np.shape[0])
         if n_cams > self._cap_n_cams:

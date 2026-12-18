@@ -332,13 +332,99 @@ __aicore__ inline AscFloat3 eval_natural_oak_wood_srgb(float wx_cm, float wy_cm,
     };
 }
 
+__aicore__ inline float asc_linear_to_srgb(float x) {
+    x = asc_fminf(asc_fmaxf(x, 0.0f), 1.0f);
+    return (x <= 0.0031308f) ? (12.92f * x) : (1.055f * asc_powf(x, 1.0f / 2.4f) - 0.055f);
+}
+
+__aicore__ inline float asc_fmodf(float x, float y) {
+    if (y == 0.0f) return 0.0f;
+    return x - y * asc_floorf(x / y);
+}
+
+__aicore__ inline AscFloat3 eval_dr_tabletop_srgb(float wx_cm, float wy_cm, float shade_mul, __gm__ const float* tbl_dr) {
+    int32_t style = static_cast<int32_t>(tbl_dr[0] + 0.5f);
+    float off_u = tbl_dr[1];
+    float off_v = tbl_dr[2];
+    float sc = asc_fmaxf(tbl_dr[3], 0.20f);
+    AscFloat3 c_base = {tbl_dr[4], tbl_dr[5], tbl_dr[6]};
+    float contrast = asc_fminf(asc_fmaxf(tbl_dr[7], 0.05f), 1.6f);
+
+    float theta = (hash2d_oak(off_u * 0.037f, off_v * 0.053f) - 0.5f) * 3.14159265f;
+    float st, ct;
+    asc_sincosf(theta, st, ct);
+    float ru = (wx_cm * ct - wy_cm * st) * sc + off_u;
+    float rv = (wx_cm * st + wy_cm * ct) * sc + off_v;
+
+    AscFloat3 rgb = c_base;
+    if (style == 0) {
+        float plank_w = 22.0f;
+        float pid = asc_floorf(rv / plank_w);
+        float v_loc = rv - pid * plank_w - 0.5f * plank_w;
+        float p_seed = hash2d_oak(pid * 3.7f + off_u * 0.01f, 1.9f);
+        float u_off = ru + p_seed * 95.0f;
+        float n1 = vnoise2d_oak(u_off * 0.048f, rv * 0.20f);
+        float n2 = vnoise2d_oak(u_off * 0.16f, rv * 0.65f);
+        float n3 = vnoise2d_oak(u_off * 0.72f, rv * 5.20f);
+        float warp = (n1 - 0.5f) * 2.5f + (n2 - 0.5f) * 0.80f;
+        float cx_arch = (p_seed - 0.5f) * 9.5f;
+        float rad = asc_sqrtf((v_loc - cx_arch) * (v_loc - cx_arch) * 1.85f + (u_off * 0.078f) * (u_off * 0.078f) + 6.0f) + warp;
+        float ring = asc_powf(asc_fminf(asc_fmaxf(0.5f + 0.5f * asc_sinf(rad * 3.45f), 0.0f), 1.0f), 0.60f);
+        float fibers = 0.5f + 0.5f * asc_sinf(rv * 10.5f + warp * 3.4f + n3 * 2.1f);
+        float grain_t = asc_fminf(asc_fmaxf(0.68f * ring + 0.20f * fibers + 0.12f * n2, 0.0f), 1.0f);
+        float plank_tint = 0.96f + 0.07f * p_seed;
+        float lo = asc_fmaxf(0.15f, 1.0f - 0.26f * contrast);
+        float hi = 1.0f + 0.22f * contrast;
+        float m = (lo + (hi - lo) * grain_t) * plank_tint;
+        rgb = {c_base.x * m, c_base.y * m, c_base.z * m};
+    } else if (style == 1) {
+        float micro = vnoise2d_oak(ru * 1.65f, rv * 1.65f);
+        float macro = vnoise2d_oak(ru * 0.055f, rv * 0.055f);
+        float m = 1.0f + contrast * (0.09f * (micro - 0.5f) + 0.14f * (macro - 0.5f));
+        rgb = {c_base.x * m, c_base.y * m, c_base.z * m};
+    } else if (style == 2) {
+        float cell_cm = 11.0f;
+        float gx = ru / cell_cm;
+        float gy = rv / cell_cm;
+        float fx = gx - asc_floorf(gx);
+        float fy = gy - asc_floorf(gy);
+        float ax = asc_fminf(fx, 1.0f - fx);
+        float ay = asc_fminf(fy, 1.0f - fy);
+        float edge = asc_fminf(asc_fmaxf(asc_fminf(ax, ay) * 18.0f, 0.0f), 1.0f);
+        float parity = asc_fmodf(asc_fabsf(asc_floorf(gx) + asc_floorf(gy)), 2.0f);
+        float pat = 0.5f + (parity - 0.5f) * edge;
+        float grain = 0.97f + 0.06f * vnoise2d_oak(ru * 1.1f, rv * 1.1f);
+        float lo = asc_fmaxf(0.10f, 1.0f - 0.45f * contrast);
+        float hi = 1.0f + 0.30f * contrast;
+        float m = (lo + (hi - lo) * pat) * grain;
+        rgb = {c_base.x * m, c_base.y * m, c_base.z * m};
+    } else {
+        float n1 = vnoise2d_oak(ru * 0.22f, rv * 0.22f);
+        float n2 = vnoise2d_oak(ru * 0.85f, rv * 0.85f);
+        float n3 = vnoise2d_oak(ru * 2.90f, rv * 2.90f);
+        float fbm = 0.50f * n1 + 0.32f * n2 + 0.18f * n3;
+        float chip_hi = (n3 > 0.78f) ? 0.22f : 0.0f;
+        float chip_lo = (n2 < 0.20f && n3 < 0.35f) ? -0.20f : 0.0f;
+        float m = 1.0f + contrast * ((fbm - 0.5f) * 0.45f + chip_hi + chip_lo);
+        rgb = {c_base.x * m, c_base.y * m, c_base.z * m};
+    }
+
+    return {
+        asc_fminf(asc_fmaxf(rgb.x * shade_mul, 0.0f), 1.0f),
+        asc_fminf(asc_fmaxf(rgb.y * shade_mul, 0.0f), 1.0f),
+        asc_fminf(asc_fmaxf(rgb.z * shade_mul, 0.0f), 1.0f)
+    };
+}
+
 __aicore__ inline SpatialRTAscendCam build_camera_inline(
     __gm__ const float* cam_deg,
     __gm__ const int32_t* bg_indices,
     int32_t cam_i,
     int32_t W,
+    int32_t H,
     float fov_deg,
-    int32_t cams_per_world
+    int32_t cams_per_world,
+    __gm__ const float* cam_intrinsics
 ) {
     __gm__ const float* c = cam_deg + size_t(cam_i) * 6;
     constexpr float deg2rad = 3.14159265358979323846f / 180.0f;
@@ -370,8 +456,14 @@ __aicore__ inline SpatialRTAscendCam build_camera_inline(
     oc.focal = 0.5f * static_cast<float>(W) / asc_tanf(0.5f * fov_deg * deg2rad);
     oc.bg_idx = bg_indices ? bg_indices[cam_i] : 0;
     oc.world_idx = (cams_per_world > 1) ? (cam_i / cams_per_world) : cam_i;
-    oc.pad3[0] = 0;
-    oc.pad3[1] = 0;
+    oc.cx = 0.5f * static_cast<float>(W);
+    oc.cy = 0.5f * static_cast<float>(H);
+    if (cam_intrinsics != nullptr) {
+        __gm__ const float* it = cam_intrinsics + size_t(cam_i) * 3u;
+        oc.focal = it[0];
+        oc.cx = it[1];
+        oc.cy = it[2];
+    }
     return oc;
 }
 
@@ -382,6 +474,8 @@ __aicore__ inline SpatialRTAscendProjVert project_and_shade_one_vert(
     __gm__ const float* v_col,
     __gm__ const int32_t* v_link,
     __gm__ const float* poses,
+    __gm__ const float* link_mat_dr,
+    __gm__ const float* world_light_dr,
     const SpatialRTAscendCam& cam,
     int32_t L,
     int32_t W,
@@ -413,8 +507,8 @@ __aicore__ inline SpatialRTAscendProjVert project_and_shade_one_vert(
     if (z_cm > 1.2f) {
         float inv_z = 1.0f / z_cm;
         pv.inv_z = inv_z;
-        pv.sx = 0.5f * static_cast<float>(W) + cam.focal * f3_dot(rel, right) * inv_z;
-        pv.sy = 0.5f * static_cast<float>(H) - cam.focal * f3_dot(rel, up) * inv_z;
+        pv.sx = cam.cx + cam.focal * f3_dot(rel, right) * inv_z;
+        pv.sy = cam.cy - cam.focal * f3_dot(rel, up) * inv_z;
     } else {
         pv.inv_z = 0.0f;
         pv.sx = -1e5f;
@@ -436,6 +530,30 @@ __aicore__ inline SpatialRTAscendProjVert project_and_shade_one_vert(
         pv.pad = -2.0f;
         return pv;
     }
+    if (link_mat_dr != nullptr) {
+        __gm__ const float* lm = link_mat_dr + (size_t(world_i) * size_t(L) + size_t(lid)) * 4u;
+        float mw = lm[3];
+        if (mw >= 0.0f) {
+            base_c.x = asc_fminf(asc_fmaxf(lm[0], 0.0f), 1.0f);
+            base_c.y = asc_fminf(asc_fmaxf(lm[1], 0.0f), 1.0f);
+            base_c.z = asc_fminf(asc_fmaxf(lm[2], 0.0f), 1.0f);
+            if (rough >= 0.0f) {
+                rough = asc_fminf(asc_fmaxf(mw, 0.03f), 0.98f);
+            } else {
+                base_c.x = asc_linear_to_srgb(base_c.x);
+                base_c.y = asc_linear_to_srgb(base_c.y);
+                base_c.z = asc_linear_to_srgb(base_c.z);
+            }
+        } else {
+            base_c.x = asc_fminf(asc_fmaxf(base_c.x * lm[0], 0.0f), 1.0f);
+            base_c.y = asc_fminf(asc_fmaxf(base_c.y * lm[1], 0.0f), 1.0f);
+            base_c.z = asc_fminf(asc_fmaxf(base_c.z * lm[2], 0.0f), 1.0f);
+            if (rough >= 0.0f) {
+                rough = asc_fminf(asc_fmaxf(rough + (-mw - 1.0f), 0.03f), 0.98f);
+            }
+        }
+    }
+
     if (rough < 0.0f) {
         pv.r = asc_fminf(asc_fmaxf(base_c.x, 0.0f), 1.0f);
         pv.g = asc_fminf(asc_fmaxf(base_c.y, 0.0f), 1.0f);
@@ -445,6 +563,12 @@ __aicore__ inline SpatialRTAscendProjVert project_and_shade_one_vert(
     }
 
     AscFloat3 l_sun = f3_norm({-0.48f, -0.36f, 0.80f});
+    float exp_eff = exp_scale;
+    if (world_light_dr != nullptr) {
+        __gm__ const float* wl = world_light_dr + size_t(world_i) * 4u;
+        l_sun = f3_norm({wl[0], wl[1], wl[2]});
+        exp_eff = exp_scale * wl[3];
+    }
     AscFloat3 l_fill = f3_norm({0.42f, 0.55f, 0.72f});
 
     float ndl1 = asc_fmaxf(f3_dot(wn, l_sun), 0.0f);
@@ -467,9 +591,9 @@ __aicore__ inline SpatialRTAscendProjVert project_and_shade_one_vert(
     float lin_g = base_c.y * (amb.y + diff1 * 1.00f + diff2 * 0.97f) + spec;
     float lin_b = base_c.z * (amb.z + diff1 * 0.94f + diff2 * 1.04f) + spec;
 
-    pv.r = aces_tonemap_srgb(lin_r, exp_scale);
-    pv.g = aces_tonemap_srgb(lin_g, exp_scale);
-    pv.b = aces_tonemap_srgb(lin_b, exp_scale);
+    pv.r = aces_tonemap_srgb(lin_r, exp_eff);
+    pv.g = aces_tonemap_srgb(lin_g, exp_eff);
+    pv.b = aces_tonemap_srgb(lin_b, exp_eff);
     pv.pad = 0.0f;
     return pv;
 }
@@ -505,6 +629,7 @@ __aicore__ inline void apply_oak_material_if_needed(
     int32_t world_i,
     const SpatialRTAscendCam& cam,
     __gm__ const float* poses,
+    __gm__ const float* world_table_dr,
     float best_z,
     float best_mat,
     float& best_r,
@@ -512,8 +637,8 @@ __aicore__ inline void apply_oak_material_if_needed(
     float& best_b
 ) {
     if (best_mat < -1.5f && best_z < 1e7f) {
-        float rx_o = (static_cast<float>(px) + 0.5f - 0.5f * static_cast<float>(W)) / cam.focal;
-        float ry_o = (0.5f * static_cast<float>(H) - (static_cast<float>(py) + 0.5f)) / cam.focal;
+        float rx_o = (static_cast<float>(px) + 0.5f - cam.cx) / cam.focal;
+        float ry_o = (cam.cy - (static_cast<float>(py) + 0.5f)) / cam.focal;
         AscFloat3 hit_w = {
             cam.eye[0] + best_z * (cam.fwd[0] + rx_o * cam.right[0] + ry_o * cam.up[0]),
             cam.eye[1] + best_z * (cam.fwd[1] + rx_o * cam.right[1] + ry_o * cam.up[1]),
@@ -540,7 +665,9 @@ __aicore__ inline void apply_oak_material_if_needed(
         }
         float vign = 1.03f - 0.0005f * asc_sqrtf((hit_w.x - 50.0f) * (hit_w.x - 50.0f) + hit_w.y * hit_w.y);
         vign = asc_fminf(asc_fmaxf(vign, 0.88f), 1.04f);
-        AscFloat3 oak_c = eval_natural_oak_wood_srgb(hit_w.x, hit_w.y, ao * vign);
+        AscFloat3 oak_c = (world_table_dr != nullptr)
+            ? eval_dr_tabletop_srgb(hit_w.x, hit_w.y, ao * vign, world_table_dr + size_t(world_i) * 8u)
+            : eval_natural_oak_wood_srgb(hit_w.x, hit_w.y, ao * vign);
         best_r = oak_c.x;
         best_g = oak_c.y;
         best_b = oak_c.z;

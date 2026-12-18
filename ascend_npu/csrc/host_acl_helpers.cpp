@@ -145,7 +145,7 @@ SPATIALRT_ASCEND_API int spatialrt_ascend_mem_info(size_t* free_bytes, size_t* t
     return int(aclrtGetMemInfo(ACL_HBM_MEM, free_bytes, total_bytes));
 }
 
-SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
+static int render_lightfield_impl(
     const float* v_pos,
     const float* v_nrm,
     const float* v_col,
@@ -174,17 +174,32 @@ SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
     int shadow_mode,
     int mode,
     int cams_per_world,
+    const float* cam_intrinsics,
+    const float* link_mat_dr,
+    const float* world_light_dr,
+    const float* world_table_dr,
     void* stream_ptr
 ) {
-    if (N_cams <= 0 || W <= 0 || H <= 0) return 0;
+    // Fail-closed argument validation BEFORE device allocation / stream query / kernel launch.
+    // Author L1 contract #3: out-of-range requests must be rejected with no allocation and no
+    // output-buffer modification. Hard caps: P<=42, V<=296, T<=528 (Mode B), L>=0, valid dims.
+    if (N_cams <= 0 || N_cams > 65535 || W <= 0 || H <= 0 || P <= 0 || S <= 0 ||
+        V < 0 || T < 0 || L < 0 || V > 296 || T > 528 || P > 42) {
+        return -1;
+    }
+    if (mode != 0 && mode != 1) return -1;
+    if (!out_frames || !probes_pos_cm || !probes_rgb || !probes_rad_cm || !cam_deg) return -1;
+    if (V > 0 && (!v_pos || !v_nrm || !v_col || !v_link || !tris || !poses)) return -1;
+
     aclrtStream stream = reinterpret_cast<aclrtStream>(stream_ptr);
     int rc = ensure_param_ring(stream);
     if (rc != 0) return rc;
 
     const int32_t tiles_x = (W + SPATIALRT_ASCEND_TILE_SZ - 1) / SPATIALRT_ASCEND_TILE_SZ;
     const int32_t tiles_y = (H + SPATIALRT_ASCEND_TILE_SZ - 1) / SPATIALRT_ASCEND_TILE_SZ;
-    const size_t total_strips = size_t(N_cams) * size_t(tiles_y);
-    const uint32_t launch_cores = (total_strips < DEFAULT_AIV_CORES) ? uint32_t(total_strips) : DEFAULT_AIV_CORES;
+    // Launch all AIV cores: kernel uses row/tile-chunked jobs (small N can split rows
+    // into tile chunks to fill the device; idle blocks exit immediately).
+    const uint32_t launch_cores = DEFAULT_AIV_CORES;
 
     SpatialRTAscendParams prm{};
     prm.P = P;
@@ -203,6 +218,10 @@ SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
     prm.aiv_cores = int32_t(launch_cores);
     prm.fov_deg = fov_deg;
     prm.exp_scale = exp_scale;
+    prm.cam_intrinsics_addr = cam_intrinsics ? reinterpret_cast<uint64_t>(cam_intrinsics) : 0ull;
+    prm.link_mat_dr_addr = link_mat_dr ? reinterpret_cast<uint64_t>(link_mat_dr) : 0ull;
+    prm.world_light_dr_addr = world_light_dr ? reinterpret_cast<uint64_t>(world_light_dr) : 0ull;
+    prm.world_table_dr_addr = world_table_dr ? reinterpret_cast<uint64_t>(world_table_dr) : 0ull;
 
     uint64_t slot = g_ring_counter.fetch_add(1, std::memory_order_relaxed) % PARAM_RING_SLOTS;
     uint8_t* d_prm = g_param_ring_dev + slot * sizeof(SpatialRTAscendParams);
@@ -234,6 +253,88 @@ SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
     return 0;
 }
 
+SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
+    const float* v_pos,
+    const float* v_nrm,
+    const float* v_col,
+    const int32_t* v_link,
+    const int32_t* tris,
+    const float* probes_pos_cm,
+    const uint8_t* probes_rgb,
+    const float* probes_rad_cm,
+    const float* poses,
+    const float* cam_deg,
+    SpatialRTAscendCam* cam_scratch,
+    SpatialRTAscendProjVert* pv_scratch,
+    int32_t* tile_counts_scratch,
+    int32_t* tile_lists_scratch,
+    void* out_frames,
+    int P,
+    int S,
+    int N_cams,
+    int V,
+    int T,
+    int L,
+    int W,
+    int H,
+    float fov_deg,
+    float exp_scale,
+    int shadow_mode,
+    int mode,
+    int cams_per_world,
+    void* stream_ptr
+) {
+    return render_lightfield_impl(
+        v_pos, v_nrm, v_col, v_link, tris, probes_pos_cm, probes_rgb, probes_rad_cm,
+        poses, cam_deg, cam_scratch, pv_scratch, tile_counts_scratch, tile_lists_scratch,
+        out_frames, P, S, N_cams, V, T, L, W, H, fov_deg, exp_scale, shadow_mode, mode,
+        cams_per_world, nullptr, nullptr, nullptr, nullptr, stream_ptr
+    );
+}
+
+SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch_dr(
+    const float* v_pos,
+    const float* v_nrm,
+    const float* v_col,
+    const int32_t* v_link,
+    const int32_t* tris,
+    const float* probes_pos_cm,
+    const uint8_t* probes_rgb,
+    const float* probes_rad_cm,
+    const float* poses,
+    const float* cam_deg,
+    SpatialRTAscendCam* cam_scratch,
+    SpatialRTAscendProjVert* pv_scratch,
+    int32_t* tile_counts_scratch,
+    int32_t* tile_lists_scratch,
+    void* out_frames,
+    int P,
+    int S,
+    int N_cams,
+    int V,
+    int T,
+    int L,
+    int W,
+    int H,
+    float fov_deg,
+    float exp_scale,
+    int shadow_mode,
+    int mode,
+    int cams_per_world,
+    const float* cam_intrinsics,
+    const float* link_mat_dr,
+    const float* world_light_dr,
+    const float* world_table_dr,
+    void* stream_ptr
+) {
+    return render_lightfield_impl(
+        v_pos, v_nrm, v_col, v_link, tris, probes_pos_cm, probes_rgb, probes_rad_cm,
+        poses, cam_deg, cam_scratch, pv_scratch, tile_counts_scratch, tile_lists_scratch,
+        out_frames, P, S, N_cams, V, T, L, W, H, fov_deg, exp_scale, shadow_mode, mode,
+        cams_per_world, cam_intrinsics, link_mat_dr, world_light_dr, world_table_dr, stream_ptr
+    );
+}
+
 SPATIALRT_ASCEND_API int spatialrt_ascend_render_gbuffer_batch(
     const float* v_pos,
     const float* v_nrm,
@@ -262,7 +363,15 @@ SPATIALRT_ASCEND_API int spatialrt_ascend_render_gbuffer_batch(
     int cams_per_world,
     void* stream_ptr
 ) {
-    if (N_cams <= 0 || W <= 0 || H <= 0) return 0;
+    // Fail-closed argument validation BEFORE device allocation / stream query / kernel launch.
+    // Hard caps: Mode A G-buffer V<=1024, T<=1024.
+    if (N_cams <= 0 || N_cams > 65535 || W <= 0 || H <= 0 || V < 0 || T < 0 || L < 0 || V > 1024 || T > 1024) {
+        return -1;
+    }
+    if (mode != 0 && mode != 1) return -1;
+    if (!out_frames || !bg_rgb || !bg_depth_cm || !cam_deg) return -1;
+    if (V > 0 && (!v_pos || !v_nrm || !v_col || !v_link || !tris || !poses)) return -1;
+
     aclrtStream stream = reinterpret_cast<aclrtStream>(stream_ptr);
     int rc = ensure_param_ring(stream);
     if (rc != 0) return rc;
