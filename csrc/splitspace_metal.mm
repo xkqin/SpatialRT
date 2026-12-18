@@ -42,12 +42,13 @@ enum BufferSlot : NSUInteger {
     id<MTLBuffer> _staticBgIndices;
     id<MTLBuffer> _staticCams;
     id<MTLBuffer> _staticProbeSets;
-    id<MTLBuffer> _staticOutput;
     const void* _staticProbesPosSource;
     const void* _staticProbesRGBSource;
     const void* _staticProbesRadSource;
-    const void* _staticOutputSource;
-    int _staticP, _staticS, _staticN, _staticW, _staticH, _staticMode;
+    BOOL _staticProbesPosDirect;
+    BOOL _staticProbesRGBDirect;
+    BOOL _staticProbesRadDirect;
+    int _staticP, _staticS, _staticCapacity;
     id<MTLBuffer> _dynamicBuffers[BufferCount];
     id<MTLBuffer> _dynamicOutputs[2];
     const void* _dynamicOutputSources[2];
@@ -193,6 +194,19 @@ enum BufferSlot : NSUInteger {
     return buffer;
 }
 
+- (id<MTLBuffer>)staticInputBuffer:(const void*)bytes length:(size_t)length direct:(BOOL*)direct {
+    *direct = NO;
+    id<MTLBuffer> buffer = nil;
+    const size_t page = (size_t)getpagesize();
+    if (bytes && ((uintptr_t)bytes % page) == 0) {
+        const size_t paddedLength = (length + page - 1) / page * page;
+        buffer = [_device newBufferWithBytesNoCopy:(void*)bytes length:paddedLength
+            options:MTLResourceStorageModeShared deallocator:nil];
+        *direct = buffer != nil;
+    }
+    return buffer ? buffer : [self inputBuffer:bytes length:length];
+}
+
 - (id<MTLBuffer>)persistentBuffer:(BufferSlot)slot bytes:(const void*)bytes length:(size_t)length {
     const size_t capacity = std::max<size_t>(length, 1);
     if (!_dynamicBuffers[slot] || _dynamicBuffers[slot].length < capacity) {
@@ -334,37 +348,42 @@ enum BufferSlot : NSUInteger {
             return 1;
         }
         const size_t out_bytes = mode == 0 ? size_t(N_cams) * H * W * 3 : size_t(N_cams) * H * W * 4 * sizeof(uint16_t);
-        const bool reuse = _staticOutput && _staticProbesPosSource == probes_pos_cm &&
-            _staticProbesRGBSource == probes_rgb && _staticProbesRadSource == probes_rad_cm &&
-            _staticOutputSource == out_frames && _staticP == P && _staticS == S && _staticN == N_cams &&
-            _staticW == W && _staticH == H && _staticMode == mode;
-        if (!reuse) {
-            _staticProbesPos = [self inputBuffer:probes_pos_cm length:size_t(P) * 3 * sizeof(float)];
-            _staticProbesRGB = [self inputBuffer:probes_rgb length:size_t(P) * 6 * S * S * 3];
-            _staticProbesRad = [self inputBuffer:probes_rad_cm length:size_t(P) * 6 * S * S * sizeof(float)];
-            _staticCamDeg = [_device newBufferWithLength:size_t(N_cams) * 6 * sizeof(float) options:MTLResourceStorageModeShared];
-            _staticBgIndices = [_device newBufferWithLength:size_t(N_cams) * sizeof(int) options:MTLResourceStorageModeShared];
-            std::memset(_staticBgIndices.contents, 0, _staticBgIndices.length);
-            _staticCams = [_device newBufferWithLength:size_t(N_cams) * 80 options:MTLResourceStorageModeShared];
-            // Three int indices + kcount, three weights + padding, and three aligned float3 positions.
-            _staticProbeSets = [_device newBufferWithLength:size_t(N_cams) * 80 options:MTLResourceStorageModeShared];
-            const size_t page_bytes = (size_t)getpagesize();
-            const size_t allocation_bytes = (out_bytes + page_bytes - 1) / page_bytes * page_bytes;
-            _staticOutput = nil;
-            if (((uintptr_t)out_frames % page_bytes) == 0) {
-                _staticOutput = [_device newBufferWithBytesNoCopy:out_frames length:allocation_bytes
-                    options:MTLResourceStorageModeShared deallocator:nil];
-            }
-            if (!_staticOutput) {
-                _staticOutput = [_device newBufferWithLength:out_bytes options:MTLResourceStorageModeShared];
-            }
+        const size_t pos_bytes = size_t(P) * 3 * sizeof(float);
+        const size_t rgb_bytes = size_t(P) * 6 * S * S * 3;
+        const size_t rad_bytes = size_t(P) * 6 * S * S * sizeof(float);
+        const bool rebindScene = !_staticProbesPos || !_staticProbesRGB || !_staticProbesRad ||
+            _staticProbesPosSource != probes_pos_cm || _staticProbesRGBSource != probes_rgb ||
+            _staticProbesRadSource != probes_rad_cm || _staticP != P || _staticS != S;
+        if (rebindScene) {
+            _staticProbesPos = [self staticInputBuffer:probes_pos_cm length:pos_bytes direct:&_staticProbesPosDirect];
+            _staticProbesRGB = [self staticInputBuffer:probes_rgb length:rgb_bytes direct:&_staticProbesRGBDirect];
+            _staticProbesRad = [self staticInputBuffer:probes_rad_cm length:rad_bytes direct:&_staticProbesRadDirect];
             _staticProbesPosSource = probes_pos_cm;
             _staticProbesRGBSource = probes_rgb;
             _staticProbesRadSource = probes_rad_cm;
-            _staticOutputSource = out_frames;
-            _staticP = P; _staticS = S; _staticN = N_cams;
-            _staticW = W; _staticH = H; _staticMode = mode;
+            _staticP = P;
+            _staticS = S;
         }
+        if (!_staticCamDeg || _staticCapacity < N_cams) {
+            _staticCamDeg = [_device newBufferWithLength:size_t(N_cams) * 6 * sizeof(float) options:MTLResourceStorageModeShared];
+            _staticBgIndices = [_device newBufferWithLength:size_t(N_cams) * sizeof(int) options:MTLResourceStorageModeShared];
+            _staticCams = [_device newBufferWithLength:size_t(N_cams) * 80 options:MTLResourceStorageModeShared];
+            // Three int indices + kcount, three weights + padding, and three aligned float3 positions.
+            _staticProbeSets = [_device newBufferWithLength:size_t(N_cams) * 80 options:MTLResourceStorageModeShared];
+            _staticCapacity = N_cams;
+        }
+        id<MTLBuffer> bOutput = [self persistentOutput:out_frames length:out_bytes mode:mode];
+        if (!_staticProbesPos || !_staticProbesRGB || !_staticProbesRad || !_staticCamDeg ||
+            !_staticBgIndices || !_staticCams || !_staticProbeSets || !bOutput) {
+            _lastError = "Could not allocate Metal static lightfield buffers; reduce the camera batch size.";
+            return 1;
+        }
+        // Python probe arrays are page-padded and stay zero-copy. Unaligned C ABI
+        // inputs use the copy fallback and must be refreshed even at stable addresses.
+        if (!_staticProbesPosDirect) std::memcpy(_staticProbesPos.contents, probes_pos_cm, pos_bytes);
+        if (!_staticProbesRGBDirect) std::memcpy(_staticProbesRGB.contents, probes_rgb, rgb_bytes);
+        if (!_staticProbesRadDirect) std::memcpy(_staticProbesRad.contents, probes_rad_cm, rad_bytes);
+        std::memset(_staticBgIndices.contents, 0, size_t(N_cams) * sizeof(int));
         std::memcpy(_staticCamDeg.contents, cam_deg, size_t(N_cams) * 6 * sizeof(float));
         id<MTLBuffer> bProbesPos = _staticProbesPos;
         id<MTLBuffer> bProbesRGB = _staticProbesRGB;
@@ -373,7 +392,6 @@ enum BufferSlot : NSUInteger {
         id<MTLBuffer> bBgIndices = _staticBgIndices;
         id<MTLBuffer> bCams = _staticCams;
         id<MTLBuffer> bProbeSets = _staticProbeSets;
-        id<MTLBuffer> bOutput = _staticOutput;
 
         id<MTLCommandBuffer> command = [_queue commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
