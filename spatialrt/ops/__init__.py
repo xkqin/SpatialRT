@@ -15,6 +15,8 @@ _LAZY_OPS: dict[str, tuple[str, str]] = {
     "DynamicMeshRegistry": (".splitspace", "DynamicMeshRegistry"),
     "SplitSpaceCameraCfg": (".splitspace", "SplitSpaceCameraCfg"),
     "SplitSpaceSensor": (".splitspace", "SplitSpaceSensor"),
+    "StaticMeshSensor": (".static_mesh", "StaticMeshSensor"),
+    "pack_static_mesh": (".static_mesh", "pack_static_mesh"),
     "GBufferSplitSpaceSensor": (".splitspace", "GBufferSplitSpaceSensor"),
     "MetalSplitSpaceSensor": (".metal", "MetalSplitSpaceSensor"),
     "MetalGBufferSplitSpaceSensor": (".metal", "MetalGBufferSplitSpaceSensor"),

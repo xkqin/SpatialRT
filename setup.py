@@ -27,6 +27,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 KERNEL_SOURCES = (
     "splitspace_kernels.cu",
     "splitspace_kernels.h",
+    "static_mesh.cuh",
     "splitspace_kernels.metal",
     "splitspace_metal.h",
     "splitspace_metal.mm",

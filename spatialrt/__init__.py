@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         SplitSpaceCameraCfg,
         SplitSpaceSensor,
     )
+    from .ops.static_mesh import StaticMeshSensor as StaticMeshSensor, pack_static_mesh as pack_static_mesh
     from .ops.visual_dr import VisualDRCfg, VisualDRController
     from .world.capsule import SceneCapsule
     from .world.mutator import WorldMutator
@@ -57,6 +58,8 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "linear_to_srgb": (".ops.color", "linear_to_srgb"),
     "SplitSpaceCameraCfg": (".ops.splitspace", "SplitSpaceCameraCfg"),
     "SplitSpaceSensor": (".ops.splitspace", "SplitSpaceSensor"),
+    "StaticMeshSensor": (".ops.static_mesh", "StaticMeshSensor"),
+    "pack_static_mesh": (".ops.static_mesh", "pack_static_mesh"),
     "GBufferSplitSpaceSensor": (".ops.splitspace", "GBufferSplitSpaceSensor"),
     "MetalSplitSpaceSensor": (".ops.metal", "MetalSplitSpaceSensor"),
     "MetalGBufferSplitSpaceSensor": (".ops.metal", "MetalGBufferSplitSpaceSensor"),

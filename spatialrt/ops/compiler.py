@@ -95,6 +95,7 @@ def ensure_spatialrt_cuda_lib(device: str | Any = "cuda:0", force_recompile: boo
     cu_src = get_cuda_source_path()
     h_src = cu_src.with_name("splitspace_kernels.h")
     hash_payload = cu_src.read_bytes() + (h_src.read_bytes() if h_src.exists() else b"")
+    hash_payload += cu_src.with_name("static_mesh.cuh").read_bytes()
     src_hash = hashlib.sha256(hash_payload).hexdigest()[:12]
 
     is_windows = platform.system().lower() == "windows"

@@ -81,3 +81,61 @@ SpatialRT/
 ```
 
 At runtime `spatialrt.ops.compiler` looks for a prebuilt library in `spatialrt/_bin/` first, then for a cached build in `$SPATIALRT_CACHE_DIR`, and otherwise compiles `csrc/splitspace_kernels.cu` with `nvcc` for the GPU in use. Wheels carry a copy of the kernel source in `spatialrt/_csrc/`, made at build time from `csrc/`.
+
+## Static mesh camera
+
+Use `StaticMeshSensor` when you have the original static triangle mesh and need
+first-surface depth at silhouettes or disocclusions. The camera uses the mesh for
+visibility and the capsule for color. It can recover a thin foreground surface
+that a probe missed. Its color can still blur if no probe sees that surface.
+
+Pack the visual mesh once. Provide vertices in right-handed local meters, in
+the same coordinate system as the capsule, and zero-based triangle indices.
+Use the same world scale and transforms as the baker.
+
+```python
+import numpy as np
+import torch
+from spatialrt import SplitSpaceCameraCfg, StaticMeshSensor, pack_static_mesh
+
+with np.load("scene_geometry.npz") as scene:
+    pack_static_mesh("meshlets.npz", scene["vertices"], scene["faces"], device="cuda:0")
+
+cfg = SplitSpaceCameraCfg(
+    capsule_path="capsule.npz", width=640, height=360, fov_deg=90,
+    offset_pos=(0., 0., 0.), convention="opengl", max_depth_m=40.,
+)
+sensor = StaticMeshSensor(cfg, num_envs=8, device="cuda:0", mesh_path="meshlets.npz")
+pos = torch.zeros((8, 3), device="cuda:0")
+quat = torch.tensor([[1., 0., 0., 0.]], device="cuda:0")
+rgbd = sensor.render_from_isaac_states(pos, quat)
+```
+
+- The packer also runs on CPU by default. Packing needs temporary sort and
+  gather buffers. Load the saved NPZ directly on subsequent launches.
+- Supply unit wxyz quaternions. The Isaac entry point applies optional
+  `env_origins` and the camera mount. One position or rotation broadcasts
+  across the batch. For local OpenGL optical poses, use
+  `sensor.render_camera_poses(poses)` with contiguous FP32 rows
+  `[x, y, z, qw, qx, qy, qz]`.
+- The FP16 output has shape `[N, H, W, 4]`, with RGB in [0, 1] and axial
+  depth in meters. Hits at or beyond the radial `max_depth_m` limit and
+  misses return zero depth and sample background color at the limit.
+  Use one CUDA stream per instance. Clone frames before reusing the buffer.
+- Use a capsule with 1–4096 square RGB-D cubemaps. For captures with a known
+  dark first column, `repair_left_edge=True` copies the adjacent RGB column
+  in memory. The default preserves the captured image.
+- This CUDA path handles opaque, two-sided static geometry. Use the standard
+  SplitSpace sensor for dynamic links, inter-agent visibility, contact shadows,
+  G-buffers or visual domain randomization. Dynamic exposure settings do not
+  modify the baked colors.
+
+The packer places the largest 65,536 triangles first and sorts the rest by
+Morton code in groups of 128. The prepass rasterizes the large faces. A group
+can be skipped when it is outside the frustum or its nearest possible depth
+is behind every covered 8×8 tile's farthest depth. Remaining faces use
+pixel-center ray tests, with scanline clipping for large projections.
+Three nearby probes supply color, weighted by distance and consistency with
+the radial depth of the projected hit. Mesh and probe data are shared by the
+batch. Output buffers, visible-group indices and raster queues scale with
+camera count.

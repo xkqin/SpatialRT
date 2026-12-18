@@ -82,6 +82,8 @@ env = gym.make(task_name, cfg=env_cfg)
 attach_spatialrt_to_robolab_env(env.unwrapped, cams, width=128, height=128)  # 2. 改用 SplitSpace 渲染
 ```
 
+如果场景同时具备静态三角网格和探针缓存，可选用 [CUDA 静态网格相机](docs/architecture.md#static-mesh-camera)。
+
 ## 📚 文档
 
 - 🧭 [离线探针采样点构造与高质量烘焙指南](docs/probe_placement_and_baking_guide_zh.md)（[English](docs/probe_placement_and_baking_guide.md) · [在线文档](https://spatialrt.com/docs/?p=baking-guide-zh)）
