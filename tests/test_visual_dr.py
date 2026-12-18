@@ -487,6 +487,133 @@ class TestSpatialRTVisualDRGPU(unittest.TestCase):
         self.assertGreaterEqual(g_psnr, 50.0)
         self.assertLessEqual(g_dmae_mm, 1.0)
 
+    def test_v4_cluttered_occlusion_depth_parity_and_broadcast_origins(self) -> None:
+        """Regression test for cluttered indoor probe disocclusion depth parity and broadcast [1,3] env_origins."""
+        import math
+        from spatialrt.baker.mesh_baker import bake_capsule_from_mesh_gpu
+
+        # Build a cluttered indoor room with a central partition wall and 10 obstacle boxes
+        verts: list[list[float]] = []
+        tris: list[list[int]] = []
+
+        def _add_box(cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, inward: bool = False) -> None:
+            b = len(verts)
+            hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+            verts.extend([
+                [cx - hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz - hz],
+                [cx + hx, cy + hy, cz - hz], [cx - hx, cy + hy, cz - hz],
+                [cx - hx, cy - hy, cz + hz], [cx + hx, cy - hy, cz + hz],
+                [cx + hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz + hz],
+            ])
+            faces = [
+                [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7],
+                [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6],
+                [1, 2, 6], [1, 6, 5], [3, 0, 4], [3, 4, 7],
+            ]
+            for f in faces:
+                tris.append([b + f[0], b + f[2], b + f[1]] if inward else [b + f[0], b + f[1], b + f[2]])
+
+        _add_box(0.0, 0.0, 1.5, 8.0, 8.0, 3.0, inward=True)
+        _add_box(0.0, 0.5, 1.2, 0.25, 4.5, 2.4)
+        rng = np.random.default_rng(7)
+        for _ in range(10):
+            _add_box(
+                float(rng.uniform(-3.0, 3.0)), float(rng.uniform(-3.0, 3.0)), float(rng.uniform(0.3, 1.2)),
+                float(rng.uniform(0.3, 1.0)), float(rng.uniform(0.3, 1.0)), float(rng.uniform(0.4, 1.8)),
+            )
+
+        probes = np.array(
+            [[x, y, 1.2] for x in (-2.5, -0.8, 0.8, 2.5) for y in (-2.5, -0.8, 0.8, 2.5)],
+            dtype=np.float32,
+        )
+        cap_cluttered = Path(self._tmp.name) / "cluttered_room.npz"
+        bake_capsule_from_mesh_gpu(
+            np.asarray(verts, dtype=np.float32),
+            np.asarray(tris, dtype=np.int32),
+            probes,
+            cap_cluttered,
+            face_res=128,
+            esdf_res_m=0.25,
+            device=self.dev,
+        )
+
+        n = 16
+        cfg = SplitSpaceCameraCfg(
+            capsule_path=cap_cluttered, width=96, height=96, fov_deg=78.0, offset_pos=(0.1, -0.03, 0.05)
+        )
+        sensor = SplitSpaceSensor(cfg, num_envs=n, device=self.dev)
+
+        gen = torch.Generator(device=self.dev).manual_seed(123)
+        t = torch.linspace(0.0, 2.0 * math.pi, n, device=self.dev)
+        pos = torch.stack([1.5 * torch.cos(t), 1.5 * torch.sin(t), 1.1 + 0.25 * torch.sin(2.0 * t)], dim=-1)
+        quat = torch.randn((n, 4), generator=gen, device=self.dev)
+        quat = quat / quat.norm(dim=-1, keepdim=True)
+
+        out_v4 = sensor.render_from_isaac_states(pos, quat).clone()
+
+        # Compare against legacy k_raster_lightfield_tiles (FP32 probes_rad_cm, all 3 probes traced)
+        cam_deg = sensor.convert_rh_cam_to_cuda_deg(pos, quat)
+        out_leg = torch.empty_like(out_v4)
+        tiles = ((96 + 15) // 16) ** 2
+        leg_tl = torch.empty((n * tiles * 4096,), dtype=torch.int32, device=self.dev)
+        leg_tc = torch.empty((n * tiles,), dtype=torch.int32, device=self.dev)
+        stream = torch.cuda.current_stream(self.dev).cuda_stream
+        err = sensor._fn(
+            sensor.v_pos.data_ptr(), sensor.v_nrm.data_ptr(), sensor.v_col.data_ptr(),
+            sensor.v_link.data_ptr(), sensor.tris.data_ptr(),
+            sensor.probes_pos.data_ptr(), sensor.probes_rgb.data_ptr(), sensor.probes_rad.data_ptr(),
+            0, sensor._dummy_lh_poses.data_ptr(), cam_deg.data_ptr(),
+            sensor.cam_scratch.data_ptr(), sensor.pv_scratch.data_ptr(),
+            leg_tc.data_ptr(), leg_tl.data_ptr(), out_leg.data_ptr(),
+            sensor.P, sensor.S, n, 0, 0, sensor.num_links, 96, 96,
+            78.0, float(sensor.cfg.exposure_scale), 0, 1, 1, stream,
+        )
+        self.assertEqual(err, 0)
+        d_diff_mm = (out_v4[..., 3].float() - out_leg[..., 3].float().clamp(0.0, float(cfg.max_depth_m))).abs() * 1000.0
+        p99_mm = float(torch.quantile(d_diff_mm.reshape(-1), 0.99).item())
+        mae_mm = float(d_diff_mm.mean().item())
+        # Without probe early-exit, cluttered multi-room P99 stays in the low single-digit mm range (vs >1,000 mm)
+        self.assertLess(p99_mm, 10.0, f"Unexpected cluttered-scene P99 depth error: {p99_mm:.2f} mm")
+        self.assertLess(mae_mm, 15.0, f"Unexpected cluttered-scene MAE depth error: {mae_mm:.2f} mm")
+
+        # Broadcast env_origins [1, 3] must match explicit [N, 3] bit-for-bit on both static & dynamic paths
+        reg = self._build_tabletop_registry()
+        s_dyn = SplitSpaceSensor(cfg, num_envs=8, device=self.dev, dynamic_meshes=reg)
+        orig_1 = torch.tensor([[2.5, -1.25, 0.3]], dtype=torch.float32, device=self.dev)
+        orig_n = orig_1.expand(8, 3).contiguous()
+        pos_w = pos[:8] + orig_n
+        quat_w = quat[:8].contiguous()
+        links_w = torch.zeros((8, 3, 7), dtype=torch.float32, device=self.dev)
+        links_w[:, :, 3] = 1.0
+        links_w[:, 0, :3] = orig_n + torch.tensor([0.35, 0.0, 0.55], device=self.dev)
+        links_w[:, 1, :3] = orig_n + torch.tensor([0.30, -0.15, 0.73], device=self.dev)
+        links_w[:, 2, :3] = orig_n + torch.tensor([0.38, 0.12, 0.62], device=self.dev)
+
+        out_bcast = s_dyn.render_from_isaac_states(pos_w, quat_w, env_origins=orig_1, dynamic_link_states_w=links_w).clone()
+        out_bcast_1d = s_dyn.render_from_isaac_states(pos_w, quat_w, env_origins=orig_1[0], dynamic_link_states_w=links_w).clone()
+        out_expl = s_dyn.render_from_isaac_states(pos_w, quat_w, env_origins=orig_n, dynamic_link_states_w=links_w).clone()
+        self.assertEqual(float((out_bcast.float() - out_expl.float()).abs().max().item()), 0.0)
+        self.assertEqual(float((out_bcast_1d.float() - out_expl.float()).abs().max().item()), 0.0)
+
+        # Front-most Z-occlusion: an isolated probe behind a 2m shell must never punch depth holes through the shell
+        cap_iso = Path(self._tmp.name) / "isolated_shells.npz"
+        np.savez(
+            cap_iso,
+            probes_pos_cm=np.array([[0.0, 0.0, 0.0], [800.0, 0.0, 0.0]], dtype=np.float32),
+            probes_rgb_u8=np.full((2, 6, 64, 64, 3), 180, dtype=np.uint8),
+            probes_rad_cm=np.full((2, 6, 64, 64), 200.0, dtype=np.float32),
+        )
+        s_iso = SplitSpaceSensor(
+            SplitSpaceCameraCfg(capsule_path=cap_iso, width=96, height=96, fov_deg=110.0, offset_pos=(0.0, 0.0, 0.0)),
+            num_envs=1,
+            device=self.dev,
+        )
+        iso_out = s_iso.render_from_isaac_states(
+            torch.zeros((1, 3), dtype=torch.float32, device=self.dev),
+            torch.tensor([[1.0, 0.0, 0.0, 0.0]], dtype=torch.float32, device=self.dev),
+        )
+        self.assertLessEqual(float(iso_out[..., 3].float().max().item()), 2.02)
+
 
 if __name__ == "__main__":
     unittest.main()

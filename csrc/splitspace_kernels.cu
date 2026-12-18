@@ -854,6 +854,35 @@ __device__ __forceinline__ void sample_probe_rgbd_bilin(
     }
 }
 
+__device__ __forceinline__ void update_frontmost_probe_depth(
+    float pt,
+    float perr,
+    float& best_t_ray,
+    float& best_err
+) {
+    // When two probes both converge self-consistently onto real surfaces along the ray,
+    // enforce front-most Z-occlusion across separated surfaces (preventing a back wall or
+    // adjacent-room probe with slightly lower residual from punching through a foreground
+    // occluder), while preferring the lower residual on the same surface.
+    const bool cur_ok = (best_err < 0.015f);
+    const bool new_ok = (perr < 0.015f);
+    bool take = false;
+    if (cur_ok && new_ok) {
+        const float sep_cm = fmaxf(8.0f, 0.015f * fminf(pt, best_t_ray));
+        if (pt < best_t_ray - sep_cm) {
+            take = true;
+        } else if (pt <= best_t_ray + sep_cm && perr < best_err) {
+            take = true;
+        }
+    } else if (perr < best_err) {
+        take = true;
+    }
+    if (take) {
+        best_err = perr;
+        best_t_ray = pt;
+    }
+}
+
 __device__ __forceinline__ float sample_probe_depth_nn_face(
     const float* __restrict__ probe_rad_cm, int S, float3 dir
 ) {
@@ -1059,10 +1088,7 @@ __global__ void k_raster_lightfield_tiles(
                 acc_rgb.y += vis_w * prgb.y;
                 acc_rgb.z += vis_w * prgb.z;
                 acc_w += vis_w;
-                if (perr < best_err) {
-                    best_err = perr;
-                    best_t_ray = pt;
-                }
+                update_frontmost_probe_depth(pt, perr, best_t_ray, best_err);
             }
             float inv_aw = 0.0f;
             inv_aw = 1.0f / fmaxf(acc_w, 1e-8f);
@@ -2876,7 +2902,6 @@ __global__ __launch_bounds__(256, HAS_TABLETOP ? 3 : 4) void k_raster_lightfield
     __shared__ const float* s_prad[USE_TEX ? 1 : 3];
     __shared__ const uint8_t* s_prgb[USE_TEX ? 1 : 3];
     __shared__ int s_kcount;
-    __shared__ int s_p0_los;
 
     int flat_blk = int(blockIdx.x);
     int cam_i = flat_blk / num_groups;
@@ -2892,7 +2917,6 @@ __global__ __launch_bounds__(256, HAS_TABLETOP ? 3 : 4) void k_raster_lightfield
         float3 eye = make_float3(cam.eye[0], cam.eye[1], cam.eye[2]);
         if (P == 1) {
             s_kcount = 1;
-            s_p0_los = 1;
             s_pidx[0] = 0;
             s_ppos[0] = make_float3(probes_pos_cm[0], probes_pos_cm[1], probes_pos_cm[2]);
             s_pw[0] = 1.0f;
@@ -2937,7 +2961,6 @@ __global__ __launch_bounds__(256, HAS_TABLETOP ? 3 : 4) void k_raster_lightfield
                     best_score[2] = score;         best_d2[2] = d2;         best_i[2] = pi;
                 }
             }
-            s_p0_los = (best_score[0] < 1.0e9f) ? 1 : 0;
             float wsum = 0.0f;
             for (int k = 0; k < k_use; ++k) {
                 int pid = best_i[k];
@@ -3007,15 +3030,6 @@ __global__ __launch_bounds__(256, HAS_TABLETOP ? 3 : 4) void k_raster_lightfield
             float best_t_ray = d_init0;
 
             for (int k = 0; k < s_kcount; ++k) {
-                // Warp-coherent LOS-verified adaptive early-exit for occluded 2nd probe or weak 3rd probe:
-                // only skips when primary probe has direct line-of-sight AND the entire warp already achieved
-                // < 0.6% depth consistency (< 1.8cm at 3m); disoccluded edges automatically trace all 3 probes.
-                if (k == 1 && s_p0_los && s_pw[1] < 0.005f && __all_sync(__activemask(), best_err < 0.006f)) {
-                    continue;
-                }
-                if (k == 2 && s_p0_los && s_pw[2] < 0.08f && __all_sync(__activemask(), best_err < 0.006f)) {
-                    continue;
-                }
                 float3 prgb;
                 float pt, perr;
                 float seed_k = (k == 0) ? t_min_seed
@@ -3037,10 +3051,7 @@ __global__ __launch_bounds__(256, HAS_TABLETOP ? 3 : 4) void k_raster_lightfield
                 acc_rgb.y += vis_w * prgb.y;
                 acc_rgb.z += vis_w * prgb.z;
                 acc_w += vis_w;
-                if (perr < best_err) {
-                    best_err = perr;
-                    best_t_ray = pt;
-                }
+                update_frontmost_probe_depth(pt, perr, best_t_ray, best_err);
             }
             float inv_aw = 1.0f / fmaxf(acc_w, 1e-8f);
             best_r = acc_rgb.x * inv_aw;
