@@ -1012,18 +1012,29 @@ class SplitSpaceSensor:
         return_clean: bool = False,
     ) -> torch.Tensor:
         """Renders `[N_cams, H, W, 4]` FP16 RGB-D directly in GPU HBM from right-handed meter poses."""
-        n_cams = int(base_pos_w.shape[0])
+        bp = base_pos_w if (base_pos_w.dtype == torch.float32 and base_pos_w.stride(-1) == 1) else base_pos_w.to(torch.float32).contiguous()
+        bq = base_quat_wxyz if (base_quat_wxyz.dtype == torch.float32 and base_quat_wxyz.stride(-1) == 1) else base_quat_wxyz.to(torch.float32).contiguous()
+        n_cams = max(int(bp.shape[0]), int(bq.shape[0]))
+        if bp.shape[0] not in (1, n_cams) or bq.shape[0] not in (1, n_cams):
+            raise ValueError(
+                f"base_pos_w (shape {tuple(bp.shape)}) and base_quat_wxyz (shape {tuple(bq.shape)}) "
+                "must share leading batch size or broadcast from 1."
+            )
         assert n_cams <= self.num_envs, f"Requested n_cams={n_cams} > max_envs={self.num_envs}"
         k_cams = int(cams_per_world if cams_per_world is not None else self.cams_per_world)
         stream = torch.cuda.current_stream(self.dev).cuda_stream
 
-        bp = base_pos_w if (base_pos_w.dtype == torch.float32 and base_pos_w.stride(-1) == 1) else base_pos_w.to(torch.float32).contiguous()
-        bq = base_quat_wxyz if (base_quat_wxyz.dtype == torch.float32 and base_quat_wxyz.stride(-1) == 1) else base_quat_wxyz.to(torch.float32).contiguous()
-        bp_s0 = int(bp.stride(0))
-        bq_s0 = int(bq.stride(0))
+        bp_s0 = 0 if bp.shape[0] == 1 else int(bp.stride(0))
+        bq_s0 = 0 if bq.shape[0] == 1 else int(bq.stride(0))
         if env_origins is not None:
             eo = env_origins if (env_origins.dtype == torch.float32 and env_origins.stride(-1) == 1) else env_origins.to(torch.float32).contiguous()
-            eo_s0 = int(eo.stride(0))
+            if eo.ndim == 1 and eo.shape[0] == 3:
+                eo = eo.unsqueeze(0)
+            if eo.ndim != 2 or eo.shape[1] != 3 or eo.shape[0] not in (1, n_cams):
+                raise ValueError(
+                    f"env_origins must have shape (3,), (1, 3), or ({n_cams}, 3), got {tuple(env_origins.shape)}."
+                )
+            eo_s0 = 0 if eo.shape[0] == 1 else int(eo.stride(0))
         else:
             eo = None
             eo_s0 = 0
@@ -1047,7 +1058,12 @@ class SplitSpaceSensor:
             dl_sw = int(dl.stride(0))
             dl_sl = int(dl.stride(1))
             if eo is not None:
-                w_orig_s0 = eo_s0 * k_cams if (eo.shape[0] != dl.shape[0] and k_cams > 1) else eo_s0
+                if eo.shape[0] == 1:
+                    w_orig_s0 = 0
+                elif eo.shape[0] != dl.shape[0] and k_cams > 1:
+                    w_orig_s0 = eo_s0 * k_cams
+                else:
+                    w_orig_s0 = eo_s0
             else:
                 w_orig_s0 = 0
         else:
