@@ -18,8 +18,8 @@
   bash verifier/pipeline.sh --profile complete --tag auditfix_5a2578e --skip-build --resume
   ```
 - Raw artifacts: [`auditfix_verification/`](./auditfix_verification/)
-  (`qualification_summary.md/.json`, `pipeline_manifest.json/.jsonl`, `source_snapshot.sha256`,
-  build receipts, baseline/current JSON receipts, `extended_functional_extra.log`, `extended_functional_test.py`).
+  (`qualification_summary.md/.json`, `pipeline_manifest.json`, `source_snapshot.sha256`,
+  build receipts, `extended_functional_extra.log`).
 
 ## 1. Full Pipeline Qualification Result
 
@@ -134,8 +134,8 @@ All rows below have `output_sha256` equal between baseline and current.
 
 ## 4. Extended Functional Regression Tests (all PASS)
 
-Command: `python3 /tmp/validate_functional_more.py` (script archived as `auditfix_verification/extended_functional_test.py`;
-full output in `auditfix_verification/extended_functional_extra.log`).
+Command: `python3 /tmp/validate_functional_more.py` (full output archived in
+`auditfix_verification/extended_functional_extra.log`).
 
 | Test | Coverage | Result |
 |---|---|---|
@@ -153,7 +153,7 @@ Additional smoke regression tests baked into `verifier/run_smoke.py` (current-on
 
 ## 5. Notes
 
-- Pipeline `env.txt` records the POD clone's stale `git_head=92a6d7a`; the authoritative source identity is
+- The pipeline `env.txt` recorded the POD clone's stale `git_head=92a6d7a`; the authoritative source identity is
   `auditfix_verification/source_snapshot.sha256` plus the later file-hash check against commit `1fff991`.
 - `build_current_receipt.json` `source_py_sha256` is from the full-pipeline build (`41e7468` wrapper);
   the final `1fff991` wrapper was copied into `build_current/spatialrt_ascend.py` and re-tested with smoke +
