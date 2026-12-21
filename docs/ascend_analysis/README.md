@@ -22,6 +22,7 @@
 | [opt_round2/PROFILE.md](./opt_round2/PROFILE.md) | Round 2 profiling：msprof 管道占比 + ablation 分段归因 + UHD/小 batch 画像 |
 | [opt_round2/PLAN.md](./opt_round2/PLAN.md) | Round 2 优化计划：候选 lever 排序、Amdahl 收益推算、精度分级与 UHD 算子立项卡 |
 | [opt_round2/RESULT_P0.md](./opt_round2/RESULT_P0.md) | P0-1 job 粒度 + P0-2 短表消除实施结果：perf 1.01–1.5×、输出全位等、验证记录 |
+| [opt_round2/AUDITFIX_VERIFICATION_REPORT.md](./opt_round2/AUDITFIX_VERIFICATION_REPORT.md) | PR #12 审计修复完整验证报告：complete pipeline 门禁矩阵、性能/位等结果、扩展功能回归用例与原始产物索引 |
 
 ## 核心结论摘要
 

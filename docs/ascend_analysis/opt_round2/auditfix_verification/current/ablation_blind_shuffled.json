@@ -1,0 +1,39 @@
+{
+  "ckpt": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/ckpts_current/policy_full_spatialrt_dr_seed0.pt",
+  "suite": "in_domain",
+  "num_episodes": 256,
+  "eval_seed": 9000,
+  "results": {
+    "normal": {
+      "success_rate_pct": 89.84,
+      "final_step_success_pct": 84.38,
+      "last5_hold_success_pct": 79.69,
+      "mean_final_err_cm": 2.32
+    },
+    "blind_rgbd": {
+      "success_rate_pct": 3.91,
+      "final_step_success_pct": 0.0,
+      "last5_hold_success_pct": 0.0,
+      "mean_final_err_cm": 23.0
+    },
+    "blind_rgb": {
+      "success_rate_pct": 1.95,
+      "final_step_success_pct": 0.78,
+      "last5_hold_success_pct": 0.78,
+      "mean_final_err_cm": 28.39
+    },
+    "shuffled": {
+      "success_rate_pct": 0.39,
+      "final_step_success_pct": 0.0,
+      "last5_hold_success_pct": 0.0,
+      "mean_final_err_cm": 34.44
+    },
+    "shuffled_drop_pp": 89.45
+  },
+  "gates": {
+    "blind_rgbd_lt_2pct": false,
+    "blind_rgb_lt_2pct": true,
+    "shuffled_drop_ge_50pp": true
+  },
+  "all_pass": false
+}

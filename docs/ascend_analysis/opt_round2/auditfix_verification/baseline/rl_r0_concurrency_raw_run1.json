@@ -1,0 +1,20 @@
+{
+  "soc_name": "Ascend910B2",
+  "torch_version": "2.10.0+cpu",
+  "num_envs": 4096,
+  "resolution": "128x128",
+  "cube_gemm_shape": [
+    4096,
+    4096,
+    11008
+  ],
+  "solo_aic_cube_s": 0.1908,
+  "solo_aic_tflops": 309.79,
+  "solo_aiv_render_s": 5.7146,
+  "solo_aiv_fps": 17202.2,
+  "concurrent_wall_s": 5.7408,
+  "serial_sum_s": 5.9054,
+  "ideal_max_s": 5.7146,
+  "hardware_overlap_efficiency_pct": 86.27,
+  "sha256": "96cbacfbf0e3d22c345e8f7675525b4d0c04848329a6d32a51f273f7f03528c8"
+}

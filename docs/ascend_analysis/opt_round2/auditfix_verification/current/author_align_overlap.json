@@ -1,0 +1,17 @@
+{
+  "soc_name": "Ascend910B2",
+  "device": "npu:0",
+  "num_envs": 256,
+  "steps": 40,
+  "render_calls": 40,
+  "policy_updates": 120,
+  "solo_render_s": 2.4189,
+  "solo_policy_s": 0.8356,
+  "serial_s": 3.2496,
+  "concurrent_s": 3.2403,
+  "min_stream_s": 0.8356,
+  "max_stream_s": 2.4189,
+  "overlap_efficiency_pct": 1.11,
+  "concurrent_render_fps_equiv": 3160.2,
+  "note": "AIV Mode-B render (no_dr) vs AIC policy forward/backward/AdamW (512 batch) on two torch_npu streams."
+}
