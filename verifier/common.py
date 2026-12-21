@@ -402,13 +402,22 @@ def make_random_capsule(P: int, S: int = 128, seed: int = 0):
 
 
 def pack_probes_rgb_for_ascend(prgb: np.ndarray) -> np.ndarray:
-    """Match SplitSpaceAscendSensor S<=128 two-plane uint16 RGB layout for raw C-ABI calls."""
+    """Match SplitSpaceAscendSensor S<=128 padded two-plane uint16 RGB layout for raw C-ABI calls.
+
+    Keep the padding formula in sync with `pack_probes_rgb_two_plane` in
+    ascend_npu/spatialrt_ascend.py and `rgb_two_plane_plane_elems` in the kernel.
+    """
     if prgb.ndim == 5 and prgb.shape[-1] == 3 and prgb.shape[2] <= 128:
-        P = prgb.shape[0]
-        u = prgb.astype(np.uint16)
+        P, faces, S = int(prgb.shape[0]), int(prgb.shape[1]), int(prgb.shape[2])
+        s2 = S * S
+        plane = (s2 + 15) & ~15
+        u = np.asarray(prgb, dtype=np.uint16)
         lo = (u[..., 0] | (u[..., 1] << 8)).astype(np.uint16)
         hi = u[..., 2].astype(np.uint16)
-        return np.concatenate([lo.reshape(P, 6, -1), hi.reshape(P, 6, -1)], axis=2)
+        out = np.zeros((P, faces, 2 * plane), dtype=np.uint16)
+        out[:, :, :s2] = lo.reshape(P, faces, s2)
+        out[:, :, plane:plane + s2] = hi.reshape(P, faces, s2)
+        return out
     return prgb
 
 

@@ -73,6 +73,11 @@ struct alignas(64) SpatialRTAscendParams {
 SPATIALRT_ASCEND_API int spatialrt_ascend_kernel_version();
 
 // Mode B: Standalone 360-Degree Spherical Light-Field + Dynamic Articulated Mesh SplitSpace Operator (Ascend 910B/C)
+// probes_rgb layout contract:
+//   * S <= 128: packed two-plane uint16 per face: plane0 = R | (G<<8), plane1 = B, each padded
+//     to 16 uint16 (32 B); face stride = 4 * ((S*S + 15) & ~15) bytes, plane order per face.
+//     Use `pack_probes_rgb_two_plane` from spatialrt_ascend.py to build this layout.
+//   * S > 128: original packed 3-byte RGB layout (S*S*3 bytes per face).
 SPATIALRT_ASCEND_API int spatialrt_ascend_render_lightfield_batch(
     const float* v_pos,
     const float* v_nrm,

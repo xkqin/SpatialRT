@@ -337,9 +337,43 @@ __aicore__ inline float asc_linear_to_srgb(float x) {
     return (x <= 0.0031308f) ? (12.92f * x) : (1.055f * asc_powf(x, 1.0f / 2.4f) - 0.055f);
 }
 
+// Visual-DR per-link material modifier shared by the scalar (L>32) and SIMD vertex paths.
+// mw >= 0: override albedo/roughness; mw < 0: multiplicative tint + roughness delta.
+__aicore__ inline void apply_link_material_dr(
+    float mw,
+    __gm__ const float* lm,
+    float& base_r,
+    float& base_g,
+    float& base_b,
+    float& rough
+) {
+    if (mw >= 0.0f) {
+        base_r = asc_fminf(asc_fmaxf(lm[0], 0.0f), 1.0f);
+        base_g = asc_fminf(asc_fmaxf(lm[1], 0.0f), 1.0f);
+        base_b = asc_fminf(asc_fmaxf(lm[2], 0.0f), 1.0f);
+        if (rough >= 0.0f) {
+            rough = asc_fminf(asc_fmaxf(mw, 0.03f), 0.98f);
+        } else {
+            base_r = asc_linear_to_srgb(base_r);
+            base_g = asc_linear_to_srgb(base_g);
+            base_b = asc_linear_to_srgb(base_b);
+        }
+    } else {
+        base_r = asc_fminf(asc_fmaxf(base_r * lm[0], 0.0f), 1.0f);
+        base_g = asc_fminf(asc_fmaxf(base_g * lm[1], 0.0f), 1.0f);
+        base_b = asc_fminf(asc_fmaxf(base_b * lm[2], 0.0f), 1.0f);
+        if (rough >= 0.0f) {
+            rough = asc_fminf(asc_fmaxf(rough + (-mw - 1.0f), 0.03f), 0.98f);
+        }
+    }
+}
+
+// Truncating remainder for finite inputs (C fmod semantics for y != 0; callers use y > 0).
 __aicore__ inline float asc_fmodf(float x, float y) {
     if (y == 0.0f) return 0.0f;
-    return x - y * asc_floorf(x / y);
+    float ay = asc_fabsf(y);
+    float r = asc_fabsf(x) - ay * asc_floorf(asc_fabsf(x) / ay);
+    return (x < 0.0f) ? -r : r;
 }
 
 __aicore__ inline AscFloat3 eval_dr_tabletop_srgb(float wx_cm, float wy_cm, float shade_mul, __gm__ const float* tbl_dr) {
@@ -532,26 +566,7 @@ __aicore__ inline SpatialRTAscendProjVert project_and_shade_one_vert(
     }
     if (link_mat_dr != nullptr) {
         __gm__ const float* lm = link_mat_dr + (size_t(world_i) * size_t(L) + size_t(lid)) * 4u;
-        float mw = lm[3];
-        if (mw >= 0.0f) {
-            base_c.x = asc_fminf(asc_fmaxf(lm[0], 0.0f), 1.0f);
-            base_c.y = asc_fminf(asc_fmaxf(lm[1], 0.0f), 1.0f);
-            base_c.z = asc_fminf(asc_fmaxf(lm[2], 0.0f), 1.0f);
-            if (rough >= 0.0f) {
-                rough = asc_fminf(asc_fmaxf(mw, 0.03f), 0.98f);
-            } else {
-                base_c.x = asc_linear_to_srgb(base_c.x);
-                base_c.y = asc_linear_to_srgb(base_c.y);
-                base_c.z = asc_linear_to_srgb(base_c.z);
-            }
-        } else {
-            base_c.x = asc_fminf(asc_fmaxf(base_c.x * lm[0], 0.0f), 1.0f);
-            base_c.y = asc_fminf(asc_fmaxf(base_c.y * lm[1], 0.0f), 1.0f);
-            base_c.z = asc_fminf(asc_fmaxf(base_c.z * lm[2], 0.0f), 1.0f);
-            if (rough >= 0.0f) {
-                rough = asc_fminf(asc_fmaxf(rough + (-mw - 1.0f), 0.03f), 0.98f);
-            }
-        }
+        apply_link_material_dr(lm[3], lm, base_c.x, base_c.y, base_c.z, rough);
     }
 
     if (rough < 0.0f) {

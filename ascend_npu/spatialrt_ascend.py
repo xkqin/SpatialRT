@@ -232,6 +232,28 @@ class NpuBuffer:
             pass
 
 
+def pack_probes_rgb_two_plane(probes_rgb_u8: np.ndarray) -> np.ndarray:
+    """Pack S<=128 probe RGB (`[P,6,S,S,3]` uint8) into the kernel's two-plane uint16 layout.
+
+    Per face, plane 0 is `R | (G << 8)` and plane 1 is `B`, with each plane padded to a
+    16-uint16 (32-byte) boundary so the plane-1 base is UB-Gather aligned for every S.
+    S > 128 (UHD path) keeps the original 3-byte packed RGB layout and is returned as-is.
+    """
+    arr = np.asarray(probes_rgb_u8)
+    if arr.ndim != 5 or arr.shape[-1] != 3 or arr.shape[2] > 128:
+        return arr
+    P, faces, S = int(arr.shape[0]), int(arr.shape[1]), int(arr.shape[2])
+    s2 = S * S
+    plane = (s2 + 15) & ~15
+    u = np.ascontiguousarray(arr, dtype=np.uint16)
+    lo = (u[..., 0] | (u[..., 1] << 8)).astype(np.uint16)
+    hi = u[..., 2].astype(np.uint16)
+    out = np.zeros((P, faces, 2 * plane), dtype=np.uint16)
+    out[:, :, :s2] = lo.reshape(P, faces, s2)
+    out[:, :, plane:plane + s2] = hi.reshape(P, faces, s2)
+    return out
+
+
 class SplitSpaceAscendSensor:
     """High-level O(1)-HBM 360-LightField + Dynamic Articulated Mesh RGB-D Sensor on Huawei Ascend NPU.
 
@@ -255,6 +277,12 @@ class SplitSpaceAscendSensor:
     ) -> None:
         self.rt = rt
         self.P = int(probes_pos_cm.shape[0])
+        if int(probes_rgb_u8.shape[0]) != self.P:
+            raise ValueError(
+                f"probes_rgb_u8 P mismatch: expected {self.P}, got {int(probes_rgb_u8.shape[0])}")
+        if int(probes_rad_cm.shape[0]) != self.P:
+            raise ValueError(
+                f"probes_rad_cm P mismatch: expected {self.P}, got {int(probes_rad_cm.shape[0])}")
         self.S = int(probes_rgb_u8.shape[2])
         self.W = int(width)
         self.H = int(height)
@@ -264,15 +292,9 @@ class SplitSpaceAscendSensor:
         self.cams_per_world = int(cams_per_world)
 
         self.d_ppos = NpuBuffer(rt, np.ascontiguousarray(probes_pos_cm, dtype=np.float32))
-        # S <= 128 SIMD path uses two-plane uint16 RGB layout: plane0 = R | (G<<8), plane1 = B.
-        # S > 128 UHD scalar path keeps the original 3-byte packed RGB layout.
+        # S <= 128 SIMD path uses padded two-plane uint16 RGB layout; S > 128 UHD keeps 3-byte RGB.
         if self.S <= 128 and probes_rgb_u8.ndim == 5 and probes_rgb_u8.shape[-1] == 3:
-            u = np.ascontiguousarray(probes_rgb_u8, dtype=np.uint16)
-            lo = (u[..., 0] | (u[..., 1] << 8)).astype(np.uint16)
-            hi = u[..., 2].astype(np.uint16)
-            prgb_packed = np.concatenate(
-                [lo.reshape(self.P, 6, -1), hi.reshape(self.P, 6, -1)], axis=2
-            )
+            prgb_packed = pack_probes_rgb_two_plane(probes_rgb_u8)
             self.d_prgb = NpuBuffer(rt, np.ascontiguousarray(prgb_packed))
         else:
             self.d_prgb = NpuBuffer(rt, np.ascontiguousarray(probes_rgb_u8, dtype=np.uint8))
@@ -356,7 +378,8 @@ class SplitSpaceAscendSensor:
 
         If `cams_deg` is a `torch_npu` Tensor (`device.type == 'npu'`), executes zero-copy on
         `torch.npu.current_stream()` (or `stream`) and returns a `torch.float16` NPU tensor!
-        Optional Visual DR tensors (all on NPU, contiguous): cam_intrinsics [N,3],
+        Optional Visual DR tensors (all on the same NPU, contiguous float32; non-contiguous
+        or CPU tensors are rejected with ValueError): cam_intrinsics [N,3],
         link_mat_dr [Nw,L,4], world_light_dr [Nw,4], world_table_dr [Nw,8].
         """
         has_dr = any(x is not None for x in (cam_intrinsics, link_mat_dr, world_light_dr, world_table_dr))
@@ -375,10 +398,34 @@ class SplitSpaceAscendSensor:
                 out = torch.empty((n_cams, self.H, self.W, 4), dtype=torch.float16, device=cams_t.device)
             s_ptr = ctypes.c_void_p(int(stream if stream is not None else torch.npu.current_stream(cams_t.device).npu_stream))
             if has_dr:
-                ci = cam_intrinsics.contiguous().data_ptr() if cam_intrinsics is not None else 0
-                lm = link_mat_dr.contiguous().data_ptr() if link_mat_dr is not None else 0
-                wl = world_light_dr.contiguous().data_ptr() if world_light_dr is not None else 0
-                wt = world_table_dr.contiguous().data_ptr() if world_table_dr is not None else 0
+                # Validate device/dtype/shape/contiguity so a CPU tensor, malformed buffer,
+                # or a temporary non-contiguous copy freed before the async kernel completes
+                # cannot be passed as a device pointer.
+                n_worlds = max(1, (n_cams + max(self.cams_per_world, 1) - 1) // max(self.cams_per_world, 1))
+
+                def _dr_ptr(name, t, tail_shape, ndim, min_first):
+                    if t is None:
+                        return 0
+                    if getattr(getattr(t, "device", None), "type", "") != "npu":
+                        raise ValueError(f"{name} must be a torch NPU tensor")
+                    if t.device != cams_t.device:
+                        raise ValueError(f"{name} must be on the same device as cams_deg ({cams_t.device})")
+                    if t.dtype != torch.float32:
+                        raise ValueError(f"{name} must have dtype torch.float32")
+                    if not t.is_contiguous():
+                        raise ValueError(f"{name} must be contiguous (call .contiguous() on the caller side)")
+                    if t.ndim != ndim or tuple(int(x) for x in t.shape[-len(tail_shape):]) != tail_shape:
+                        raise ValueError(f"{name} expected shape [..., {', '.join(map(str, tail_shape))}], got {tuple(t.shape)}")
+                    if int(t.shape[0]) < min_first:
+                        raise ValueError(f"{name} first dimension must be >= {min_first}, got {int(t.shape[0])}")
+                    if name == "link_mat_dr" and self.V > 0 and self.L > 0 and int(t.shape[1]) != self.L:
+                        raise ValueError(f"link_mat_dr expected [Nw, {self.L}, 4], got {tuple(t.shape)}")
+                    return int(t.data_ptr())
+
+                ci = _dr_ptr("cam_intrinsics", cam_intrinsics, (3,), 2, n_cams)
+                lm = _dr_ptr("link_mat_dr", link_mat_dr, (4,), 3, n_worlds)
+                wl = _dr_ptr("world_light_dr", world_light_dr, (4,), 2, n_worlds)
+                wt = _dr_ptr("world_table_dr", world_table_dr, (8,), 2, n_worlds)
                 rc = self.rt.fn_lightfield_dr(
                     self.d_vpos.data_ptr() if self.d_vpos else 0,
                     self.d_vnrm.data_ptr() if self.d_vnrm else 0,

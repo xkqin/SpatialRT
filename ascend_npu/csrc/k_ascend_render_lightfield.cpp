@@ -468,7 +468,7 @@ extern "C" __global__ __aicore__ void k_ascend_render_lightfield(
          static_cast<uint64_t>(AscendC::DcciDst::CACHELINE_OUT));
 
     // Strict UB SRAM Layout: 131072 + 6144 + 25952 + 24576 = 187,744 B = 183.34 KB < 184.00 KB TMP_UB_OFFSET!
-    // Scalar stack < 384 B (8.8 KB untouched safety margin below 192 KB UB top — ZERO stack/UB collision!)
+    // Scalar stack stays within the configured stack budget; UB allocation ends at 187,744 B (<192 KB UB top).
     AscendC::TPipe pipe;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_depth;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_tstate;

@@ -10,9 +10,13 @@ namespace spatialrt_ascend_uhd {
 using namespace spatialrt_ascend_dev;
 using namespace spatialrt_ascend_v2;
 
-// Extra UB scratch planes carved out of the tail of the shared depth-face buffer.
-// Only used when max(S*S*4, S*S*3) <= UHD_SCRATCH_OFFSET (S <= 169).
-constexpr uint32_t UHD_SCRATCH_OFFSET_BYTES = 114688u; // 28 * 4096
+// Extra UB scratch planes carved out of the tail of the 128 KB shared depth/RGB buffer.
+// Full-face mode requires S*S*4 <= UHD_SCRATCH_OFFSET_BYTES and (S*S & 7) == 0
+// (i.e. S is a multiple of 4, max S = 168); S<=256 with S%32==0 uses the row-strip cache, others fall back to scalar.
+constexpr uint32_t UHD_BUF_BYTES = 131072u;          // 128 KB big-face/strip buffer
+constexpr uint32_t UHD_SCRATCH_BYTES = 16u * 1024u;  // 16 x 1 KB scratch planes (us.v[0..15])
+constexpr uint32_t UHD_SCRATCH_OFFSET_BYTES = UHD_BUF_BYTES - UHD_SCRATCH_BYTES; // 114688
+static_assert(UHD_SCRATCH_OFFSET_BYTES == 114688u, "UHD scratch offset must match kernel UB layout");
 struct UhdScratch {
     AscendC::LocalTensor<float> v[16];
     __aicore__ inline void init(AscendC::TBuf<AscendC::TPosition::VECCALC>& buf) {
@@ -203,6 +207,9 @@ __aicore__ inline void UhdDiv(
     VAddsI4(dn, qi, -1);
     VCmpBC1_4(sf, s2, sf.c_zero_64, AscendC::CMPMODE::LT);
     VSel4(s1, dn.ReinterpretCast<float>(), up.ReinterpretCast<float>());
+    // Exact halfway is impossible for a quotient of two binary floats (the reduced
+    // denominator is either not a power of two, or the result is exactly representable),
+    // so a strict GT comparison already produces the unique correctly-rounded result.
     VCmp4(sf, s0, s4, AscendC::CMPMODE::GT);
     VSel4(s2, s1, dst);
     VAdds4(dst, s2, 0.0f);
@@ -264,6 +271,8 @@ __aicore__ inline void UhdSqrt(
     VAddsI4(dn, qi, -1);
     VCmpBC1_4(sf, s4, sf.c_zero_64, AscendC::CMPMODE::LT);
     VSel4(s1, dn.ReinterpretCast<float>(), up.ReinterpretCast<float>());
+    // Exact halfway is impossible for sqrt of a binary float (its square would need
+    // 50 significant bits and could not be a 24-bit float), so strict GT is exact.
     VCmp4(sf, s0, s2, AscendC::CMPMODE::GT);
     VSel4(s4, s1, dst);
     VAdds4(dst, s4, 0.0f);

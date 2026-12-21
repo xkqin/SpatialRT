@@ -635,8 +635,53 @@ __aicore__ inline void build_shadow_rig_bounds_ub(
 }
 
 // ============================================================================
-// Dual-Slot 128 KB LRU FP32 Depth Cubemap Cache (Slot 1 Aliases 48 KB RGB u8)
+// Dual-Slot 128 KB LRU FP32 Depth Cubemap Cache (Slot 1 Aliases up to 64 KB packed RGB)
 // ============================================================================
+// S<=128 packed RGB: per face two uint16 planes, each padded to 16 uint16 (32 B) so the
+// plane-1 base is UB-Gather aligned for every S and the face stride equals 4*plane_elems bytes.
+__aicore__ inline uint32_t rgb_two_plane_plane_elems(int32_t S) {
+    return (static_cast<uint32_t>(S * S) + 15u) & ~15u;
+}
+
+// GM->UB face loads: keep the fast DataCopy path when the face size is a 32-byte multiple;
+// for small/odd S (e.g. S=1/3/5/127) use byte-granular DataCopyPad so no tail data is lost
+// and no bytes beyond the face are read.
+__aicore__ inline void copy_depth_face_gm(
+    const AscendC::LocalTensor<float>& dst,
+    const AscendC::GlobalTensor<float>& src,
+    uint32_t elems
+) {
+    if ((elems & 7u) == 0u) {
+        AscendC::DataCopy(dst, src, elems);
+    } else {
+        AscendC::DataCopyExtParams cp{};
+        cp.blockCount = 1;
+        cp.blockLen = elems * 4u;
+        cp.srcStride = 0;
+        cp.dstStride = 0;
+        AscendC::DataCopyPadExtParams<float> pad{};
+        AscendC::DataCopyPad<float>(dst, src, cp, pad);
+    }
+}
+
+__aicore__ inline void copy_rgb_face_gm(
+    const AscendC::LocalTensor<uint8_t>& dst,
+    const AscendC::GlobalTensor<uint8_t>& src,
+    uint32_t bytes
+) {
+    if ((bytes & 31u) == 0u) {
+        AscendC::DataCopy(dst, src, bytes);
+    } else {
+        AscendC::DataCopyExtParams cp{};
+        cp.blockCount = 1;
+        cp.blockLen = bytes;
+        cp.srcStride = 0;
+        cp.dstStride = 0;
+        AscendC::DataCopyPadExtParams<uint8_t> pad{};
+        AscendC::DataCopyPad<uint8_t>(dst, src, cp, pad);
+    }
+}
+
 struct UbCubemapCache {
     AscendC::LocalTensor<float> depth_slot[2]; // 2 x 64 KB = 128 KB
     AscendC::LocalTensor<uint8_t> rgb_u8;      // 48.06 KB aliased onto depth_slot[1]
@@ -770,7 +815,7 @@ struct UbCubemapCache {
             AscendC::GlobalTensor<float> gm_src;
             gm_src.SetGlobalBuffer(const_cast<__gm__ float*>(probes_rad_cm + gm_off), elems);
             AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-            AscendC::DataCopy(depth_slot[0], gm_src, elems);
+            copy_depth_face_gm(depth_slot[0], gm_src, elems);
             AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
             big_probe = p_idx; big_face = face; cur_r_probe = -1; cur_r_face = -1;
             return depth_slot[0];
@@ -794,7 +839,7 @@ struct UbCubemapCache {
         gm_src.SetGlobalBuffer(const_cast<__gm__ float*>(probes_rad_cm + gm_off), elems);
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-        AscendC::DataCopy(depth_slot[victim], gm_src, elems);
+        copy_depth_face_gm(depth_slot[victim], gm_src, elems);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         d_probe[victim] = p_idx;
@@ -812,12 +857,11 @@ struct UbCubemapCache {
         if (cur_r_probe == p_idx && cur_r_face == face) return;
         if (big_face_mode) {
             const uint32_t raw_bytes = static_cast<uint32_t>(S * S * 3);
-            const uint32_t aligned_bytes = (raw_bytes + 31u) & ~31u;
             const size_t gm_off = (size_t(p_idx) * 6 + size_t(face)) * size_t(raw_bytes);
             AscendC::GlobalTensor<uint8_t> gm_src;
-            gm_src.SetGlobalBuffer(const_cast<__gm__ uint8_t*>(probes_rgb + gm_off), aligned_bytes);
+            gm_src.SetGlobalBuffer(const_cast<__gm__ uint8_t*>(probes_rgb + gm_off), raw_bytes);
             AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-            AscendC::DataCopy(rgb_u8, gm_src, aligned_bytes);
+            copy_rgb_face_gm(rgb_u8, gm_src, raw_bytes);
             AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
             big_probe = -1; big_face = -1; cur_r_probe = p_idx; cur_r_face = face;
             return;
@@ -826,15 +870,17 @@ struct UbCubemapCache {
         d_probe[1] = -1;
         d_face[1] = -1;
         d_lru = 1;
-        // S <= 128 SIMD cache path: two-plane RGBA16 layout (2 bytes/texel low R|G<<8, 2 bytes/texel B)
-        const uint32_t raw_bytes = static_cast<uint32_t>(S * S * 4);
+        // S <= 128 SIMD cache path: two-plane uint16 layout (plane0 R|G<<8, plane1 B),
+        // each plane padded to a 32-byte boundary (face stride = 4 * plane_elems bytes).
+        const uint32_t plane_elems = rgb_two_plane_plane_elems(S);
+        const uint32_t raw_bytes = plane_elems * 4u;
         const uint32_t aligned_bytes = (raw_bytes + 31u) & ~31u;
         const size_t gm_off = (size_t(p_idx) * 6 + size_t(face)) * size_t(raw_bytes);
         AscendC::GlobalTensor<uint8_t> gm_src;
         gm_src.SetGlobalBuffer(const_cast<__gm__ uint8_t*>(probes_rgb + gm_off), aligned_bytes);
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-        AscendC::DataCopy(rgb_u8, gm_src, aligned_bytes);
+        copy_rgb_face_gm(rgb_u8, gm_src, aligned_bytes);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         cur_r_probe = p_idx;
@@ -904,7 +950,7 @@ __aicore__ inline void dir_to_cubemap_uv_256(
     vec_rcp_nr4(t_max, t_denom, t_fcand);
 
     const float hs = 0.5f * static_cast<float>(S);
-    const float max_uv = static_cast<float>(S - 1) - 1e-4f;
+    const float max_uv = (S > 1) ? (static_cast<float>(S - 1) - 1e-4f) : 0.0f;
 
     VMul4(out_fx, out_fx, t_max);
     VAdds4(out_fx, out_fx, 1.0f);
@@ -1094,6 +1140,12 @@ __aicore__ inline void sample_probe_depth_bilin_256(
     VAddsI4(o10, o00, 4);
     VAddsI4(o01, o00, S * 4);
     VAddsI4(o11, o10, S * 4);
+    if (S == 1) {
+        // Degenerate 1x1 face: all four bilinear corners collapse to texel 0.
+        VAddsI4(o10, o00, 0);
+        VAddsI4(o01, o00, 0);
+        VAddsI4(o11, o00, 0);
+    }
 
     const uint32_t fmask = multi_f ? face_mask_reduce_finish(sf.red, superset_fmask) : superset_fmask;
     gather_depth_bilin_from_offsets_256(
@@ -1179,7 +1231,7 @@ __aicore__ inline void gather_rgb_texels_256_2plane(
     AscendC::LocalTensor<int32_t> t_off = s0.ReinterpretCast<int32_t>();
     VShlI4(t_off, idx_i32, 1);
     AscendC::LocalTensor<uint16_t> src_lo = rgb_u8.ReinterpretCast<uint16_t>();
-    AscendC::LocalTensor<uint16_t> src_hi = src_lo[S * S];
+    AscendC::LocalTensor<uint16_t> src_hi = src_lo[rgb_two_plane_plane_elems(S)];
     AscendC::LocalTensor<uint16_t> w0 = s1.ReinterpretCast<uint16_t>();
     AscendC::LocalTensor<uint16_t> w1 = w0[VEC_N];
     AscendC::Gather(w0, src_lo, t_off.ReinterpretCast<uint32_t>(), 0u, VEC_N);
@@ -1265,6 +1317,15 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     VAddsI4(o10, o00, 4);
     VAddsI4(o01, o00, S * 4);
     VAddsI4(o11, o10, S * 4);
+    if (S == 1) {
+        // Degenerate 1x1 face: all four corner indices collapse to texel 0.
+        VAddsI4(i10, i00, 0);
+        VAddsI4(i01, i00, 0);
+        VAddsI4(i11, i00, 0);
+        VAddsI4(o10, o00, 0);
+        VAddsI4(o01, o00, 0);
+        VAddsI4(o11, o00, 0);
+    }
 
     const uint32_t fmask = multi_f ? face_mask_reduce_finish(sf.red, superset_fmask) : superset_fmask;
 
@@ -1794,26 +1855,7 @@ __aicore__ inline void project_and_shade_verts_simd(
             float vc_a = v_col[vid * 4 + 3];
             if (link_mat_dr != nullptr && vc_a >= -1.5f) {
                 __gm__ const float* lm = link_mat_dr + (size_t(cam.world_idx) * size_t(L) + size_t(lid)) * 4u;
-                const float mw = lm[3];
-                if (mw >= 0.0f) {
-                    vc_r = asc_fminf(asc_fmaxf(lm[0], 0.0f), 1.0f);
-                    vc_g = asc_fminf(asc_fmaxf(lm[1], 0.0f), 1.0f);
-                    vc_b = asc_fminf(asc_fmaxf(lm[2], 0.0f), 1.0f);
-                    if (vc_a >= 0.0f) {
-                        vc_a = asc_fminf(asc_fmaxf(mw, 0.03f), 0.98f);
-                    } else {
-                        vc_r = asc_linear_to_srgb(vc_r);
-                        vc_g = asc_linear_to_srgb(vc_g);
-                        vc_b = asc_linear_to_srgb(vc_b);
-                    }
-                } else {
-                    vc_r = asc_fminf(asc_fmaxf(vc_r * lm[0], 0.0f), 1.0f);
-                    vc_g = asc_fminf(asc_fmaxf(vc_g * lm[1], 0.0f), 1.0f);
-                    vc_b = asc_fminf(asc_fmaxf(vc_b * lm[2], 0.0f), 1.0f);
-                    if (vc_a >= 0.0f) {
-                        vc_a = asc_fminf(asc_fmaxf(vc_a + (-mw - 1.0f), 0.03f), 0.98f);
-                    }
-                }
+                apply_link_material_dr(lm[3], lm, vc_r, vc_g, vc_b, vc_a);
             }
             p6[i] = vc_r;
             p7[i] = vc_g;

@@ -354,7 +354,25 @@ def main() -> None:
         got_t2 = out_t2.cpu().numpy().view(np.float16)
         ref_mod = sensor_sync.render(cams_2, poses=poses_2_mod)
         same2 = bool(np.array_equal(got_t2.view(np.uint16), ref_mod.view(np.uint16)))
-        async_ok = same and same2
+        # DR tensor validation: reject CPU / non-contiguous tensors before launch
+        # (current-only: the frozen baseline wrapper has no pre-launch validation and would fault).
+        dr_extra_ok = True
+        if VARIANT == "current":
+            dr_cpu_rejected = False
+            try:
+                sensor_async.render(cams_t, cam_intrinsics=torch.zeros((2, 3), dtype=torch.float32))
+            except ValueError:
+                dr_cpu_rejected = True
+            dr_nc_rejected = False
+            try:
+                _dr_base = torch.zeros((2, 6), dtype=torch.float32, device=dev)
+                sensor_async.render(cams_t, cam_intrinsics=_dr_base[:, ::2])
+            except ValueError:
+                dr_nc_rejected = True
+            dr_extra_ok = dr_cpu_rejected and dr_nc_rejected
+            async_info.update({"dr_rejects_cpu": dr_cpu_rejected,
+                               "dr_rejects_noncontiguous": dr_nc_rejected})
+        async_ok = same and same2 and dr_extra_ok
         async_info.update({"bit_identical_to_sync": same, "producer_consumer_order": same2})
         # static check: no global sync inside device call path host helpers
     except Exception as exc:

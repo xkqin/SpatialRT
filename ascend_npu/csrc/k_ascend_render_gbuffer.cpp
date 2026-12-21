@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Mode A Ascend C Kernel (v3.0 Extreme-Throughput Engine — Co-Architected with Gemini 4 Carbon):
-//  - Whole-Camera Job Scheduling + Zero-Stack UB-Staged `PIPE_V` SIMD Vertex Transform/PBR/ACES Shader
+//  - Row-Grained Job Scheduling + UB-Staged `PIPE_V` SIMD Vertex Transform/PBR/ACES Shader
 //  - Full-Strip Contiguous MTE2 G-Buffer Depth & RGB Burst (ZERO `16 x 64B` row loop, ZERO `PipeBarrier<PIPE_ALL>()`)
 //  - Y-Bitmask Row-Filtered Triangle Shortlists (up to 1,024 tris/row, zero truncation!) + 4-Caster Shadow AABB Early-Out
 
@@ -119,7 +119,8 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
          static_cast<uint64_t>(AscendC::CacheLine::ENTIRE_DATA_CACHE),
          static_cast<uint64_t>(AscendC::DcciDst::CACHELINE_OUT));
 
-    // UB SRAM Layout: 25,952 + 40,960 + 32,768 + 22,016 + 5,120 = 126,816 B (123.84 KB << 184 KB; <256 B stack!)
+    // UB SRAM Layout: 25,952 + 40,960 + 32,768 + 22,016 + 8,192 + 2,048 = 131,936 B (<184 KB TMP_UB_OFFSET)
+    // Scalar stack: tile_cnt_s/tile_off/tile_cur add ~2.5 KB; still well inside the configured 32 KB stack.
     AscendC::TPipe pipe;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_vec;
     AscendC::TBuf<AscendC::TPosition::VECCALC> buf_tile;
@@ -132,7 +133,7 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
     pipe.InitBuffer(buf_tile, 40960);
     pipe.InitBuffer(buf_pv,   GB_MAX_UB_VERTS * 32);
     pipe.InitBuffer(buf_vis,  22016);
-    // r3 L-F: +8,192 + 2,048 B; UB total 126,816 -> 137,056 B < 184 KB TMP_UB_OFFSET
+    // r3 L-F: replaced 5,120 B buf_tris with +8,192 + 2,048 B -> UB total 131,936 B < 184 KB TMP_UB_OFFSET
     pipe.InitBuffer(buf_tileidx, GB_TILEIDX_CAP * 2);
     pipe.InitBuffer(buf_yspan,   GB_MAX_UB_VIS_TRIS * 2);
 
@@ -511,7 +512,7 @@ extern "C" __global__ __aicore__ void k_ascend_render_gbuffer(
                     }
                 }
 
-                // 3) Row-Filtered Vectorized Dynamic Mesh Z-Buffer Rasterization + Oak Material (0 stack arrays!)
+                // 3) Row-Filtered Vectorized Dynamic Mesh Z-Buffer Rasterization + Oak Material
                 // r3 L-F: tile_part bucket slice IS the legacy short list (same
                 // membership predicate, same ascending-vis order) -> rasterize reads
                 // it directly, no per-tile list build.

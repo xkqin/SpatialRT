@@ -19,7 +19,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from common import (  # noqa: E402
-    AscendSession, array_sha256, default_cams, gb_render, identity_poses, lf_render,
+    VARIANT, AscendSession, array_sha256, default_cams, gb_render, identity_poses, lf_render,
     make_bg, make_dense_robot_mesh, make_random_capsule, make_ring_cams, make_robot_mesh,
     make_synthetic_capsule, make_varied_poses, pack_probes_rgb_for_ascend,
 )
@@ -92,7 +92,7 @@ def main() -> None:
     P, S = int(ppos.shape[0]), int(prgb.shape[2])
     V, T, L = (len(mesh["v_pos"]), len(mesh["tris"]), 12) if args.dynamic else (0, 0, 0)
     d_ppos = sess.buf(ppos)
-    d_prgb = sess.buf(pack_probes_rgb_for_ascend(prgb))
+    d_prgb = sess.buf(pack_probes_rgb_for_ascend(prgb) if VARIANT == "current" else prgb)
     d_prad = sess.buf(prad)
     d_cams = sess.buf(cams)
     if args.mode == "b":

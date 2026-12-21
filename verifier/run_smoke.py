@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from common import (
+    VARIANT,
     DEFAULT_SO,
     AscendSession,
     array_sha256,
@@ -67,6 +68,66 @@ def main() -> None:
         depth_min_m=float(out_c[..., 3].min()), depth_max_m=float(out_c[..., 3].max()),
         sha256=array_sha256(out_c),
     )
+
+    # 1b) Small/odd cube face resolutions (padded two-plane RGB + aligned depth DMA)
+    # Current-only: the frozen baseline has the unaligned depth-DMA defect and must stay untouched.
+    if VARIANT == "current":
+        small_info = {}
+        small_ok = True
+        for S_small in (1, 3, 127):
+            ppos_s, prgb_s, prad_s = make_constant_capsule(S=S_small, rgb=(128, 64, 32), depth_cm=320.0)
+            sensor_s = sess.Sensor(
+                rt=sess.rt, probes_pos_cm=ppos_s, probes_rgb_u8=prgb_s, probes_rad_cm=prad_s,
+                mesh=None, width=H, height=W, fov_deg=78.0, exposure_scale=1.0, contact_shadow=False,
+            )
+            out_s = sensor_s.render(cams0)
+            got_rgb_s = out_s[0, ..., :3].astype(np.float32)
+            rgb_err_s = float(np.max(np.abs(got_rgb_s - exp_rgb[None, None, :])))
+            depth_err_s = float(np.max(np.abs(out_s[0, ..., 3].astype(np.float32) - exp_depth)))
+            ok_s = bool(np.isfinite(out_s).all() and rgb_err_s <= 0.001 and depth_err_s <= 0.002)
+            small_info[f"S{S_small}"] = {"rgb_max_abs_err": round(rgb_err_s, 5),
+                                         "depth_max_abs_err_m": round(depth_err_s, 5), "pass": ok_s}
+            small_ok = small_ok and ok_s
+        record("small_odd_S_constant_probe", small_ok, **small_info)
+
+        # Per-face unique RGB + per-face unique radial depth: exercises face indexing,
+        # RG/GB plane decoding, padded face strides and unaligned face-0/1 GM offsets.
+        cam_face_dirs = [
+            (0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0, 180.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0, 90.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0, -90.0, 0.0),
+            (0.0, 0.0, 0.0, 90.0, 0.0, 0.0),
+            (0.0, 0.0, 0.0, -90.0, 0.0, 0.0),
+        ]
+        face_rgb = [(20 + 30 * f, 70 + 25 * f, 230 - 25 * f) for f in range(6)]
+        face_depth_cm = [260.0 + 13.0 * f for f in range(6)]
+        face_info = {}
+        face_ok = True
+        for S_face in (1, 3, 127, 132):
+            prgb_f = np.zeros((1, 6, S_face, S_face, 3), dtype=np.uint8)
+            prad_f = np.zeros((1, 6, S_face, S_face), dtype=np.float32)
+            for f in range(6):
+                prgb_f[0, f, ...] = np.asarray(face_rgb[f], dtype=np.uint8)
+                prad_f[0, f, ...] = face_depth_cm[f]
+            sensor_f = sess.Sensor(
+                rt=sess.rt, probes_pos_cm=np.zeros((1, 3), dtype=np.float32),
+                probes_rgb_u8=prgb_f, probes_rad_cm=prad_f, mesh=None,
+                width=W, height=H, fov_deg=20.0, exposure_scale=1.0, contact_shadow=False,
+            )
+            out_f = sensor_f.render(np.asarray(cam_face_dirs, dtype=np.float32))
+            ok_sf = True
+            for f in range(6):
+                exp_rgb_f = np.asarray(face_rgb[f], dtype=np.float32) / 255.0
+                rgb_err_f = float(np.max(np.abs(out_f[f, ..., :3].astype(np.float32)
+                                               - exp_rgb_f[None, None, :])))
+                exp_dep_f = constant_probe_expected_depth_m(
+                    H, W, fov_deg=20.0, radial_depth_m=face_depth_cm[f] / 100.0)
+                dep_err_f = float(np.max(np.abs(out_f[f, ..., 3].astype(np.float32) - exp_dep_f)))
+                ok_sf = ok_sf and np.isfinite(out_f[f]).all() and rgb_err_f <= 0.003 and dep_err_f <= 0.003
+            face_info[f"S{S_face}"] = {"pass": bool(ok_sf)}
+            face_ok = face_ok and ok_sf
+        record("face_unique_small_odd_S_probe", face_ok, **face_info)
 
     # 2) Mode B synthetic static
     ppos_s, prgb_s, prad_s = make_synthetic_capsule(P=16, S=128)
