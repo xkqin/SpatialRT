@@ -82,6 +82,8 @@ env = gym.make(task_name, cfg=env_cfg)
 attach_spatialrt_to_robolab_env(env.unwrapped, cams, width=128, height=128)  # 2. render with SplitSpace
 ```
 
+For static environments with a triangle mesh and a probe capsule, see the [CUDA static mesh camera](docs/architecture.md#static-mesh-camera).
+
 ## 📚 Documentation
 
 - 🧭 [Offline Probe Placement & High-Quality Baking Guide](docs/probe_placement_and_baking_guide.md) ([简体中文](docs/probe_placement_and_baking_guide_zh.md) · [Online Docs](https://spatialrt.com/docs/?p=baking-guide))

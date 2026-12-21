@@ -3672,3 +3672,5 @@ SPATIALRT_API int spatialrt_cuda_render_gbuffer_v4_batch(
 
     return int(cudaGetLastError());
 }
+
+#include "static_mesh.cuh"
