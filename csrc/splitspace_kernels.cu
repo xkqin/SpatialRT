@@ -23,6 +23,15 @@
 #include <stdint.h>
 #include <math.h>
 
+#ifdef SPATIALRT_USE_MACA
+#include "maca_compat.cuh"
+#define SPATIALRT_RENDER_ALL(predicate) spatialrt_maca::render_group_all(predicate)
+#define SPATIALRT_TEXTURE_HANDLE(texture) reinterpret_cast<unsigned long long>(texture)
+#else
+#define SPATIALRT_RENDER_ALL(predicate) __all_sync(__activemask(), predicate)
+#define SPATIALRT_TEXTURE_HANDLE(texture) static_cast<unsigned long long>(texture)
+#endif
+
 static constexpr float NEAR_CLIP_CM = 1.2f;
 
 // Resolve coplanar dynamic surfaces by stable primitive ID within FP32 roundoff.
@@ -894,7 +903,7 @@ __device__ __forceinline__ void trace_single_probe(
             : sample_probe_depth_bilin(probe_rad_cm, S, u);
         float inv_u = rsqrtf(fmaxf(f3_dot(u, u), 1e-12f));
         float t_next = fmaxf(1.5f, fmaf(r_s * (dp_dot + t), inv_u, -dp_dot));
-        if (it >= 2 && __all_sync(__activemask(), fabsf(t_next - t) < 0.05f)) {
+        if (it >= 2 && SPATIALRT_RENDER_ALL(fabsf(t_next - t) < 0.05f)) {
             t = t_next;
             break;
         }
@@ -1252,7 +1261,7 @@ SPATIALRT_API int spatialrt_cuda_create_rgb_texture(
     cudaTextureObject_t texture = 0;
     cudaError_t error = cudaCreateTextureObject(&texture, &resource, &description, nullptr);
     if (error == cudaSuccess) {
-        *out_texture = static_cast<unsigned long long>(texture);
+        *out_texture = SPATIALRT_TEXTURE_HANDLE(texture);
     } else {
         (void)cudaGetLastError();
     }
@@ -2113,7 +2122,7 @@ SPATIALRT_API int spatialrt_cuda_create_probe_tex_array(
     }
 
     *out_array = reinterpret_cast<unsigned long long>(arr);
-    *out_tex_rgb = static_cast<unsigned long long>(tex_rgb);
+    *out_tex_rgb = SPATIALRT_TEXTURE_HANDLE(tex_rgb);
     return 0;
 }
 
@@ -2786,7 +2795,7 @@ __device__ __forceinline__ void trace_single_probe_v4(
         r_last = r_s;
         float inv_u = rsqrtf(fmaxf(f3_dot(u_vec, u_vec), 1e-12f));
         float t_next = fmaxf(1.5f, fmaf(r_s * (dp_dot + t), inv_u, -dp_dot));
-        if (it >= 2 && __all_sync(__activemask(), fabsf(t_next - t) < 0.05f)) {
+        if (it >= 2 && SPATIALRT_RENDER_ALL(fabsf(t_next - t) < 0.05f)) {
             t = t_next;
             converged_bilin = true;
             break;
@@ -3010,10 +3019,10 @@ __global__ __launch_bounds__(256, HAS_TABLETOP ? 3 : 4) void k_raster_lightfield
                 // Warp-coherent LOS-verified adaptive early-exit for occluded 2nd probe or weak 3rd probe:
                 // only skips when primary probe has direct line-of-sight AND the entire warp already achieved
                 // < 0.6% depth consistency (< 1.8cm at 3m); disoccluded edges automatically trace all 3 probes.
-                if (k == 1 && s_p0_los && s_pw[1] < 0.005f && __all_sync(__activemask(), best_err < 0.006f)) {
+                if (k == 1 && s_p0_los && s_pw[1] < 0.005f && SPATIALRT_RENDER_ALL(best_err < 0.006f)) {
                     continue;
                 }
-                if (k == 2 && s_p0_los && s_pw[2] < 0.08f && __all_sync(__activemask(), best_err < 0.006f)) {
+                if (k == 2 && s_p0_los && s_pw[2] < 0.08f && SPATIALRT_RENDER_ALL(best_err < 0.006f)) {
                     continue;
                 }
                 float3 prgb;

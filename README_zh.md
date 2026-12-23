@@ -87,6 +87,7 @@ attach_spatialrt_to_robolab_env(env.unwrapped, cams, width=128, height=128)  # 2
 - 🧭 [离线探针采样点构造与高质量烘焙指南](docs/probe_placement_and_baking_guide_zh.md)（[English](docs/probe_placement_and_baking_guide.md) · [在线文档](https://spatialrt.com/docs/?p=baking-guide-zh)）
 - ✅ [新硬件后端适配与验收标准](docs/backend_qualification_guide_zh.md)（[English](docs/backend_qualification_guide.md) · [在线文档](https://spatialrt.com/docs/?p=qualification-zh)）
 - 🟥 [AMD ROCm/HIP 后端（`rocm_hip/`）](rocm_hip/README.md)
+- [沐曦 MetaX MACA 构建与测试](metax/README.md) · [C500 适配验收报告](docs/SpatialRT_Metax适配验收报告.md)
 - 🔥 [华为昇腾 NPU（`ascend_npu/`）](ascend_npu/README_zh.md) · [技术日志](docs/blog_ascend_npu_zh.md) · [在线博客](https://www.spatialrt.com/blog/ascend-npu/?lang=zh)
 - 🛠️ [安装](docs/installation.md)
 - 🚀 [快速上手](docs/quickstart.md)

@@ -11,6 +11,7 @@ SpatialRT renders photorealistic RGB-D for embodied AI without a graphics pipeli
 
 - [Installation](installation.md): pip, CMake, Docker, clusters without `nvcc`
 - [Quickstart](quickstart.md): your first batch of frames in Python
+- [MetaX MACA build and tests](../metax/README.md) · [C500 validation report (Chinese)](SpatialRT_Metax适配验收报告.md) covering the original MetaX source package
 - [AMD ROCm/HIP Backend (`rocm_hip/`)](../rocm_hip/README.md): standalone Mode-B ROCm/HIP backend qualified on AMD Instinct MI300X (`gfx942`, `927,536 FPS` pooled median) and MI210 (`gfx90a`, `101,006 FPS`)
 - [Huawei Ascend NPU Backend (`ascend_npu/`)](ascend_npu.md): standalone Ascend C (`dav-c220-vec`) SplitSpace backend for Ascend 910B / 910C, hand-crafted software-TMU changelog, and [AIV ∥ AIC RL Blog (中文)](blog_ascend_npu_zh.md)
 
