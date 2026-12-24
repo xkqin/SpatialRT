@@ -87,6 +87,7 @@ attach_spatialrt_to_robolab_env(env.unwrapped, cams, width=128, height=128)  # 2
 - 🧭 [Offline Probe Placement & High-Quality Baking Guide](docs/probe_placement_and_baking_guide.md) ([简体中文](docs/probe_placement_and_baking_guide_zh.md) · [Online Docs](https://spatialrt.com/docs/?p=baking-guide))
 - ✅ [New-Hardware Backend Qualification & Acceptance Standard](docs/backend_qualification_guide.md) ([简体中文](docs/backend_qualification_guide_zh.md) · [Online Docs](https://spatialrt.com/docs/?p=qualification))
 - 🟥 [AMD ROCm/HIP Backend (`rocm_hip/`)](rocm_hip/README.md)
+- [MetaX MACA build and tests](metax/README.md) · [C500 validation report (Chinese)](docs/SpatialRT_Metax适配验收报告.md)
 - 🔥 [Huawei Ascend NPU (`ascend_npu/`)](ascend_npu/README.md) · [Changelog](docs/ascend_npu.md) · [Blog](https://www.spatialrt.com/blog/ascend-npu/)
 - 🛠️ [Installation](docs/installation.md)
 - 🚀 [Quickstart](docs/quickstart.md)
