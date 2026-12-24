@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import math
+import os
 import platform
 import unittest
 from pathlib import Path
@@ -93,6 +94,67 @@ class TestMetalSplitSpace(unittest.TestCase):
         self.assertEqual(rgb.dtype, torch.uint8)
         self.assertEqual(tuple(rgb.shape), (2, 32, 32, 3))
         sensor.close()
+
+    def test_static_lightfield_scene_updates_and_batch_mode_reuse(self) -> None:
+        sensor = spatialrt.SplitSpaceSensor(
+            SplitSpaceCameraCfg(self.capsule_path, width=33, height=19, offset_pos=(0, 0, 0)),
+            num_envs=4,
+            device="metal",
+            dynamic_meshes=None,
+        )
+        self.addCleanup(sensor.close)
+        cams = np.zeros((4, 6), dtype=np.float32)
+        original = sensor.render_raw_metal(cams).clone()
+        self.assertGreater(float(original[0, 9, 16, 2]), float(original[0, 9, 16, 0]))
+
+        # Static probes use the same mutable NumPy contract as the dynamic path.
+        sensor.probes_rgb[:] = (220, 20, 50)
+        sensor.probes_rad[:] = 700.0
+        updated = sensor.render_raw_metal(cams)
+        self.assertAlmostEqual(float(updated[0, 9, 16, 3]), 7.0, delta=0.02)
+        self.assertGreater(float(updated[0, 9, 16, 0]), float(updated[0, 9, 16, 2]))
+        reference_rgbd = updated.clone()
+        reference_rgb = sensor.render_raw_metal(cams, rgbd=False).clone()
+        for n in (1, 4, 2, 3, 4):
+            for rgbd in (True, False, True):
+                with self.subTest(n=n, rgbd=rgbd):
+                    frame = sensor.render_raw_metal(cams[:n], rgbd=rgbd)
+                    self.assertEqual(tuple(frame.shape), (n, 19, 33, 4 if rgbd else 3))
+                    reference = reference_rgbd if rgbd else reference_rgb
+                    torch.testing.assert_close(frame, reference[:n], rtol=0, atol=0)
+                    if rgbd:
+                        self.assertAlmostEqual(float(frame[0, 9, 16, 3]), 7.0, delta=0.02)
+                        self.assertGreater(float(frame[0, 9, 16, 0]), float(frame[0, 9, 16, 2]))
+                    else:
+                        np.testing.assert_array_equal(frame[0, 9, 16].numpy(), [220, 20, 50])
+
+        shared = sensor.export_shared_tensors()
+        other = spatialrt.SplitSpaceSensor(
+            SplitSpaceCameraCfg(self.capsule_path, width=33, height=19),
+            num_envs=1,
+            device="metal",
+            shared_scene_tensors=shared,
+        )
+        self.addCleanup(other.close)
+        self.assertIs(other.probes_pos, sensor.probes_pos)
+        self.assertIs(other.probes_rgb, sensor.probes_rgb)
+        self.assertIs(other.probes_rad, sensor.probes_rad)
+
+        sensor.probes_pos[:] = (100.0, 0.0, 0.0)
+        moved_scene = sensor.render_raw_metal(cams)
+        self.assertAlmostEqual(float(moved_scene[0, 9, 16, 3]), 8.0, delta=0.02)
+
+        # The public C ABI still accepts unpadded inputs and refreshes their copy.
+        page = int(os.sysconf("SC_PAGE_SIZE"))
+        storage = np.empty(sensor.probes_rgb.size + page, dtype=np.uint8)
+        offset = (-storage.ctypes.data + 1) % page
+        unaligned_rgb = storage[offset:offset + sensor.probes_rgb.size].reshape(sensor.probes_rgb.shape)
+        self.assertNotEqual(unaligned_rgb.ctypes.data % page, 0)
+        sensor.probes_rgb = unaligned_rgb
+        for color in ((10, 20, 30), (30, 40, 50)):
+            unaligned_rgb[:] = color
+            fallback = sensor.render_raw_metal(cams, rgbd=False)
+            np.testing.assert_array_equal(fallback[0, 9, 16].numpy(), color)
 
     def test_gbuffer_compositor(self) -> None:
         reg = DynamicMeshRegistry()

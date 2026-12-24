@@ -51,6 +51,26 @@ def _aligned_array(shape: tuple[int, ...], dtype: np.dtype[Any]) -> np.ndarray:
     return np.ndarray(shape, dtype=dtype, buffer=storage, offset=offset)
 
 
+def _aligned_scene_array(value: Any, dtype: np.dtype[Any]) -> np.ndarray:
+    """Retain our padded shared arrays; copy other inputs into no-copy-compatible storage."""
+    array = _np_array(value, dtype)
+    page = int(os.sysconf("SC_PAGE_SIZE"))
+    storage = array.base
+    padded_nbytes = (array.nbytes + page - 1) // page * page
+    if (
+        array.ctypes.data % page == 0
+        and isinstance(storage, np.ndarray)
+        and storage.dtype == np.uint8
+        and storage.ndim == 1
+        and storage.ctypes.data <= array.ctypes.data
+        and array.ctypes.data + padded_nbytes <= storage.ctypes.data + storage.nbytes
+    ):
+        return array
+    aligned = _aligned_array(array.shape, dtype)
+    aligned[...] = array
+    return aligned
+
+
 class _MetalNative:
     """Owns the C++ renderer and declares the stable C ABI in one place."""
 
@@ -197,9 +217,9 @@ class MetalSplitSpaceSensor(SplitSpaceSensor):
                 )
                 shared_scene_tensors = {"probes_pos": p_pos_cm, "probes_rgb": p_rgb, "probes_rad": p_rad_cm}
 
-        self.probes_pos = _np_array(shared_scene_tensors["probes_pos"], np.float32)
-        self.probes_rgb = _np_array(shared_scene_tensors["probes_rgb"], np.uint8)
-        self.probes_rad = _np_array(shared_scene_tensors["probes_rad"], np.float32)
+        self.probes_pos = _aligned_scene_array(shared_scene_tensors["probes_pos"], np.float32)
+        self.probes_rgb = _aligned_scene_array(shared_scene_tensors["probes_rgb"], np.uint8)
+        self.probes_rad = _aligned_scene_array(shared_scene_tensors["probes_rad"], np.float32)
         if "esdf_collider" in shared_scene_tensors and shared_scene_tensors["esdf_collider"] is not None:
             self.esdf_collider = shared_scene_tensors["esdf_collider"]
             self.has_esdf = True
