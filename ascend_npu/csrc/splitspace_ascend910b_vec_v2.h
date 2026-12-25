@@ -211,6 +211,21 @@ __aicore__ inline void vec_min_max_256(
     out_max = red_buf.GetValue(192);
 }
 
+// r5 S1: min-only variant for call sites that never consume the max (saves the
+// Max chain + WholeReduceMax: 3 vector ops per call). Reduction order is free
+// for exact min (associative+commutative, no rounding) -> 0-ULP.
+__aicore__ inline float vec_min_only_256(
+    const AscendC::LocalTensor<float>& src,
+    const AscendC::LocalTensor<float>& red_buf
+) {
+    AscendC::Min<float, false>(red_buf[0],   src[0],     src[128],   64ull, 2, {1, 1, 1, 8, 8, 8});
+    AscendC::Min<float, false>(red_buf[0],   red_buf[0], red_buf[64], 64ull, 1, {1, 1, 1, 8, 8, 8});
+    AscendC::WholeReduceMin<float, false>(red_buf[64], red_buf[0], 64, 1, 1, 1, 8, AscendC::ReduceOrder::ORDER_VALUE_INDEX);
+    AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+    AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+    return red_buf.GetValue(64);
+}
+
 // Total size: 25,952 B (25.34 KB, 32B aligned)
 constexpr uint32_t VEC_SCRATCH_BYTES = 25952u;
 
@@ -475,17 +490,19 @@ __aicore__ inline TileRayConeBounds compute_tile_ray_cone_bounds(
     float inv_focal,
     AscFloat3 fwd,
     AscFloat3 right,
-    AscFloat3 up
+    AscFloat3 up,
+    float cx,
+    float cy
 ) {
     const float px_min = asc_fminf(static_cast<float>(tx * VEC_TILE_SZ) + 0.5f, fW - 0.5f);
     const float px_max = asc_fminf(static_cast<float>(tx * VEC_TILE_SZ) + 15.5f, fW - 0.5f);
     const float py_min = asc_fminf(static_cast<float>(ty * VEC_TILE_SZ) + 0.5f, fH - 0.5f);
     const float py_max = asc_fminf(static_cast<float>(ty * VEC_TILE_SZ) + 15.5f, fH - 0.5f);
 
-    const float rx0 = (px_min - 0.5f * fW) * inv_focal;
-    const float rx1 = (px_max - 0.5f * fW) * inv_focal;
-    const float ry0 = (0.5f * fH - py_max) * inv_focal;
-    const float ry1 = (0.5f * fH - py_min) * inv_focal;
+    const float rx0 = (px_min - cx) * inv_focal;
+    const float rx1 = (px_max - cx) * inv_focal;
+    const float ry0 = (cy - py_max) * inv_focal;
+    const float ry1 = (cy - py_min) * inv_focal;
 
     const float rx_min_a = (rx0 <= 0.0f && rx1 >= 0.0f) ? 0.0f : asc_fminf(asc_fabsf(rx0), asc_fabsf(rx1));
     const float ry_min_a = (ry0 <= 0.0f && ry1 >= 0.0f) ? 0.0f : asc_fminf(asc_fabsf(ry0), asc_fabsf(ry1));
@@ -542,6 +559,34 @@ __aicore__ inline uint32_t resolve_exact_face_mask_256(
     return (m != 0u) ? (m & superset_mask) : superset_mask;
 }
 
+__aicore__ inline void face_mask_reduce_start(
+    const AscendC::LocalTensor<float>& v_face_bit,
+    const AscendC::LocalTensor<float>& red_buf
+) {
+    AscendC::LocalTensor<int32_t> i32 = red_buf.ReinterpretCast<int32_t>();
+    VCastF2I_Floor4(i32, v_face_bit);
+    AscendC::LocalTensor<uint16_t> u16 = red_buf.ReinterpretCast<uint16_t>();
+    SetMask128();
+    AscendC::Or<uint16_t, false>(u16[0],   u16[0],   u16[256], 128ull, 2, {1, 1, 1, 8, 8, 8});
+    AscendC::Or<uint16_t, false>(u16[0],   u16[0],   u16[128], 128ull, 1, {1, 1, 1, 8, 8, 8});
+    AscendC::Or<uint16_t, false>(u16[256], u16[0],   u16[64],  128ull, 1, {1, 1, 1, 8, 8, 8});
+    AscendC::Or<uint16_t, false>(u16[0],   u16[256], u16[288], 128ull, 1, {1, 1, 1, 8, 8, 8});
+    AscendC::Or<uint16_t, false>(u16[256], u16[0],   u16[16],  128ull, 1, {1, 1, 1, 8, 8, 8});
+    SetMask64();
+    AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+}
+
+__aicore__ inline uint32_t face_mask_reduce_finish(
+    const AscendC::LocalTensor<float>& red_buf,
+    uint32_t superset_mask
+) {
+    AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+    AscendC::LocalTensor<uint16_t> u16 = red_buf.ReinterpretCast<uint16_t>();
+    __ubuf__ const uint32_t* p32 = reinterpret_cast<__ubuf__ const uint32_t*>(u16[256].GetPhyAddr());
+    uint32_t m = ((p32[0] | p32[1]) | (p32[2] | p32[3]) | (p32[4] | p32[5]) | (p32[6] | p32[7])) & 0x3Fu;
+    return (m != 0u) ? (m & superset_mask) : superset_mask;
+}
+
 // Flat UB Shadow Rig (`ub_sh_rig_f`: [0..5] = {xmin, xmax, ymin, ymax, zmin, zmax}, [6 + i*7 .. +6] = {tx, ty, tz, m00, m01, m10, m11})
 // Uses ZERO scalar stack bytes and ZERO C++ struct copies in UB!
 __aicore__ inline void build_shadow_rig_bounds_ub(
@@ -590,8 +635,53 @@ __aicore__ inline void build_shadow_rig_bounds_ub(
 }
 
 // ============================================================================
-// Dual-Slot 128 KB LRU FP32 Depth Cubemap Cache (Slot 1 Aliases 48 KB RGB u8)
+// Dual-Slot 128 KB LRU FP32 Depth Cubemap Cache (Slot 1 Aliases up to 64 KB packed RGB)
 // ============================================================================
+// S<=128 packed RGB: per face two uint16 planes, each padded to 16 uint16 (32 B) so the
+// plane-1 base is UB-Gather aligned for every S and the face stride equals 4*plane_elems bytes.
+__aicore__ inline uint32_t rgb_two_plane_plane_elems(int32_t S) {
+    return (static_cast<uint32_t>(S * S) + 15u) & ~15u;
+}
+
+// GM->UB face loads: keep the fast DataCopy path when the face size is a 32-byte multiple;
+// for small/odd S (e.g. S=1/3/5/127) use byte-granular DataCopyPad so no tail data is lost
+// and no bytes beyond the face are read.
+__aicore__ inline void copy_depth_face_gm(
+    const AscendC::LocalTensor<float>& dst,
+    const AscendC::GlobalTensor<float>& src,
+    uint32_t elems
+) {
+    if ((elems & 7u) == 0u) {
+        AscendC::DataCopy(dst, src, elems);
+    } else {
+        AscendC::DataCopyExtParams cp{};
+        cp.blockCount = 1;
+        cp.blockLen = elems * 4u;
+        cp.srcStride = 0;
+        cp.dstStride = 0;
+        AscendC::DataCopyPadExtParams<float> pad{};
+        AscendC::DataCopyPad<float>(dst, src, cp, pad);
+    }
+}
+
+__aicore__ inline void copy_rgb_face_gm(
+    const AscendC::LocalTensor<uint8_t>& dst,
+    const AscendC::GlobalTensor<uint8_t>& src,
+    uint32_t bytes
+) {
+    if ((bytes & 31u) == 0u) {
+        AscendC::DataCopy(dst, src, bytes);
+    } else {
+        AscendC::DataCopyExtParams cp{};
+        cp.blockCount = 1;
+        cp.blockLen = bytes;
+        cp.srcStride = 0;
+        cp.dstStride = 0;
+        AscendC::DataCopyPadExtParams<uint8_t> pad{};
+        AscendC::DataCopyPad<uint8_t>(dst, src, cp, pad);
+    }
+}
+
 struct UbCubemapCache {
     AscendC::LocalTensor<float> depth_slot[2]; // 2 x 64 KB = 128 KB
     AscendC::LocalTensor<uint8_t> rgb_u8;      // 48.06 KB aliased onto depth_slot[1]
@@ -600,6 +690,16 @@ struct UbCubemapCache {
     int32_t d_lru;
     int32_t cur_r_probe;
     int32_t cur_r_face;
+    bool big_face_mode;
+    int32_t big_probe;
+    int32_t big_face;
+    bool strip_mode;
+    bool strip_overflow;
+    uint32_t strip_usable_bytes;
+    int32_t big_y0;
+    int32_t big_y1;
+    int32_t cur_r_y0;
+    int32_t cur_r_y1;
 
     __aicore__ inline void init(
         const AscendC::LocalTensor<float>& d0_buf,
@@ -613,6 +713,93 @@ struct UbCubemapCache {
         d_lru = 0;
         cur_r_probe = -1;
         cur_r_face = -1;
+        big_face_mode = false;
+        big_probe = -1;
+        big_face = -1;
+        strip_mode = false;
+        strip_overflow = false;
+        strip_usable_bytes = 0u;
+        big_y0 = -1; big_y1 = -1;
+        cur_r_y0 = -1; cur_r_y1 = -1;
+    }
+
+    __aicore__ inline void init_big(const AscendC::LocalTensor<float>& big_buf) {
+        depth_slot[0] = big_buf; depth_slot[1] = big_buf;
+        rgb_u8 = big_buf.ReinterpretCast<uint8_t>();
+        d_probe[0] = -1; d_face[0] = -1; d_probe[1] = -1; d_face[1] = -1;
+        d_lru = 0; cur_r_probe = -1; cur_r_face = -1;
+        big_face_mode = true; big_probe = -1; big_face = -1;
+        strip_mode = false; strip_overflow = false; strip_usable_bytes = 0u;
+        big_y0 = -1; big_y1 = -1;
+        cur_r_y0 = -1; cur_r_y1 = -1;
+    }
+
+    __aicore__ inline void set_strip_config(bool enable, uint32_t usable_bytes) {
+        strip_mode = enable;
+        strip_overflow = false;
+        strip_usable_bytes = usable_bytes;
+        big_probe = -1; big_face = -1; big_y0 = -1; big_y1 = -1;
+        cur_r_probe = -1; cur_r_face = -1; cur_r_y0 = -1; cur_r_y1 = -1;
+    }
+
+    __aicore__ inline const AscendC::LocalTensor<float>& ensure_depth_strip(
+        __gm__ const float* probes_rad_cm,
+        int32_t p_idx,
+        int32_t face,
+        int32_t S,
+        int32_t y0,
+        int32_t y1
+    ) {
+        if (strip_overflow) return depth_slot[0];
+        const uint32_t rows = static_cast<uint32_t>(y1 - y0 + 1);
+        const uint32_t elems = rows * static_cast<uint32_t>(S);
+        if (elems * 4u > strip_usable_bytes) {
+            strip_overflow = true;
+            return depth_slot[0];
+        }
+        if (big_probe == p_idx && big_face == face && big_y0 == y0 && big_y1 == y1) {
+            return depth_slot[0];
+        }
+        const size_t gm_off = ((size_t(p_idx) * 6 + size_t(face)) * size_t(S) + size_t(y0)) * size_t(S);
+        AscendC::GlobalTensor<float> gm_src;
+        gm_src.SetGlobalBuffer(const_cast<__gm__ float*>(probes_rad_cm + gm_off), elems);
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
+        AscendC::DataCopy(depth_slot[0], gm_src, elems);
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
+        big_probe = p_idx; big_face = face; big_y0 = y0; big_y1 = y1;
+        cur_r_probe = -1; cur_r_face = -1; cur_r_y0 = -1; cur_r_y1 = -1;
+        return depth_slot[0];
+    }
+
+    __aicore__ inline void ensure_rgb_strip(
+        __gm__ const uint8_t* probes_rgb,
+        int32_t p_idx,
+        int32_t face,
+        int32_t S,
+        int32_t y0,
+        int32_t y1
+    ) {
+        if (strip_overflow) return;
+        const uint32_t rows = static_cast<uint32_t>(y1 - y0 + 1);
+        const uint32_t row_bytes = static_cast<uint32_t>(S) * 3u;
+        const uint32_t raw_bytes = rows * row_bytes;
+        if (raw_bytes > strip_usable_bytes) {
+            strip_overflow = true;
+            return;
+        }
+        if (cur_r_probe == p_idx && cur_r_face == face && cur_r_y0 == y0 && cur_r_y1 == y1) return;
+        const size_t gm_off = ((size_t(p_idx) * 6 + size_t(face)) * size_t(S) * size_t(S) + size_t(y0) * size_t(S)) * 3u;
+        AscendC::GlobalTensor<uint8_t> gm_src;
+        gm_src.SetGlobalBuffer(const_cast<__gm__ uint8_t*>(probes_rgb + gm_off), raw_bytes);
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
+        AscendC::DataCopy(rgb_u8, gm_src, raw_bytes);
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
+        big_probe = -1; big_face = -1; big_y0 = -1; big_y1 = -1;
+        cur_r_probe = p_idx; cur_r_face = face; cur_r_y0 = y0; cur_r_y1 = y1;
     }
 
     __aicore__ inline const AscendC::LocalTensor<float>& ensure_depth_face(
@@ -621,6 +808,18 @@ struct UbCubemapCache {
         int32_t face,
         int32_t S
     ) {
+        if (big_face_mode) {
+            if (big_probe == p_idx && big_face == face) return depth_slot[0];
+            const uint32_t elems = static_cast<uint32_t>(S * S);
+            const size_t gm_off = (size_t(p_idx) * 6 + size_t(face)) * size_t(elems);
+            AscendC::GlobalTensor<float> gm_src;
+            gm_src.SetGlobalBuffer(const_cast<__gm__ float*>(probes_rad_cm + gm_off), elems);
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
+            copy_depth_face_gm(depth_slot[0], gm_src, elems);
+            AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
+            big_probe = p_idx; big_face = face; cur_r_probe = -1; cur_r_face = -1;
+            return depth_slot[0];
+        }
         if (d_probe[0] == p_idx && d_face[0] == face) {
             d_lru = 1;
             return depth_slot[0];
@@ -640,7 +839,7 @@ struct UbCubemapCache {
         gm_src.SetGlobalBuffer(const_cast<__gm__ float*>(probes_rad_cm + gm_off), elems);
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-        AscendC::DataCopy(depth_slot[victim], gm_src, elems);
+        copy_depth_face_gm(depth_slot[victim], gm_src, elems);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         d_probe[victim] = p_idx;
@@ -655,21 +854,33 @@ struct UbCubemapCache {
         int32_t face,
         int32_t S
     ) {
-        if (cur_r_probe == p_idx && cur_r_face == face) {
+        if (cur_r_probe == p_idx && cur_r_face == face) return;
+        if (big_face_mode) {
+            const uint32_t raw_bytes = static_cast<uint32_t>(S * S * 3);
+            const size_t gm_off = (size_t(p_idx) * 6 + size_t(face)) * size_t(raw_bytes);
+            AscendC::GlobalTensor<uint8_t> gm_src;
+            gm_src.SetGlobalBuffer(const_cast<__gm__ uint8_t*>(probes_rgb + gm_off), raw_bytes);
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
+            copy_rgb_face_gm(rgb_u8, gm_src, raw_bytes);
+            AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2); AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
+            big_probe = -1; big_face = -1; cur_r_probe = p_idx; cur_r_face = face;
             return;
         }
         // rgb_u8 aliases depth_slot[1], leaving depth_slot[0] hot across single-face tiles!
         d_probe[1] = -1;
         d_face[1] = -1;
         d_lru = 1;
-        const uint32_t raw_bytes = static_cast<uint32_t>(S * S * 3);
+        // S <= 128 SIMD cache path: two-plane uint16 layout (plane0 R|G<<8, plane1 B),
+        // each plane padded to a 32-byte boundary (face stride = 4 * plane_elems bytes).
+        const uint32_t plane_elems = rgb_two_plane_plane_elems(S);
+        const uint32_t raw_bytes = plane_elems * 4u;
         const uint32_t aligned_bytes = (raw_bytes + 31u) & ~31u;
         const size_t gm_off = (size_t(p_idx) * 6 + size_t(face)) * size_t(raw_bytes);
         AscendC::GlobalTensor<uint8_t> gm_src;
         gm_src.SetGlobalBuffer(const_cast<__gm__ uint8_t*>(probes_rgb + gm_off), aligned_bytes);
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-        AscendC::DataCopy(rgb_u8, gm_src, aligned_bytes);
+        copy_rgb_face_gm(rgb_u8, gm_src, aligned_bytes);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID2);
         cur_r_probe = p_idx;
@@ -739,7 +950,7 @@ __aicore__ inline void dir_to_cubemap_uv_256(
     vec_rcp_nr4(t_max, t_denom, t_fcand);
 
     const float hs = 0.5f * static_cast<float>(S);
-    const float max_uv = static_cast<float>(S - 1) - 1e-4f;
+    const float max_uv = (S > 1) ? (static_cast<float>(S - 1) - 1e-4f) : 0.0f;
 
     VMul4(out_fx, out_fx, t_max);
     VAdds4(out_fx, out_fx, 1.0f);
@@ -778,14 +989,12 @@ __aicore__ inline void sample_probe_depth_nn_256(
     VAdds4(v_fx, v_fx, 0.5f);
     VAdds4(v_fy, v_fy, 0.5f);
 
+    // R1: fx/fy are pre-clamped to [0, S-1-1e-4], so floor(fx+0.5) is already in [0, S-1]
+    // — all four per-axis clamps below were provably no-ops (removed, 0 ULP).
     AscendC::LocalTensor<int32_t> ix = sf.v[6].ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> iy = sf.v[7].ReinterpretCast<int32_t>();
     VCastF2I_Floor4(ix, v_fx);
     VCastF2I_Floor4(iy, v_fy);
-    VMaxsI4(ix, ix, 0);
-    VMinsI4(ix, ix, S - 1);
-    VMaxsI4(iy, iy, 0);
-    VMinsI4(iy, iy, S - 1);
 
     VMulsI4(iy, iy, S * 4);
     VShlI4(ix, ix, 2);
@@ -807,6 +1016,11 @@ __aicore__ inline void sample_probe_depth_nn_256(
 }
 
 // Helper: sample 4-corner bilinear + 85cm nearest-corner depth using precomputed byte offsets (ZERO 5th Gather!)
+// R1 corner-merge restructure: per face only 4 Gathers + per-lane corner select by `v_fbit`;
+// the pointwise value ops (span / d_nn / bilinear / 85cm rule) run ONCE on the merged corners.
+// Bit-equal (0 ULP): every value op is per-lane pointwise on the 4 corner values, so evaluating
+// them on each lane's own-face corners == per-face-evaluate-then-select-merge (exact distribution
+// over the per-lane selection; fmask is the exact OR of per-lane face bits so every lane is covered).
 __aicore__ inline void gather_depth_bilin_from_offsets_256(
     UbCubemapCache& cache,
     __gm__ const float* probes_rad_cm,
@@ -823,55 +1037,62 @@ __aicore__ inline void gather_depth_bilin_from_offsets_256(
     const AscendC::LocalTensor<float>& out_d,
     VecScratchFile& sf
 ) {
+    // Merged own-face corners: c00..c11 = sf.v[10..13]; gather stage temps: sf.v[14] + sf.red
+    // (both dead here; sf.v[0..2] are caller-owned ux/uy/uz and MUST NOT be touched).
     bool first = true;
     for (int32_t f = 0; f < 6; ++f) {
         if ((fmask & (1u << static_cast<uint32_t>(f))) == 0u) continue;
         const auto& d_face = cache.ensure_depth_face(probes_rad_cm, p_idx, f, S);
-
-        AscendC::Gather(sf.v[11], d_face, o00_u32, 0u, 64ull, 4, 8);
-        AscendC::Gather(sf.v[12], d_face, o10_u32, 0u, 64ull, 4, 8);
-        AscendC::Gather(sf.v[13], d_face, o01_u32, 0u, 64ull, 4, 8);
-        AscendC::Gather(sf.v[14], d_face, o11_u32, 0u, 64ull, 4, 8);
-
-        // 1) Span = dmax - dmin -> sf.v[15]
-        VMin4(sf.v[15], sf.v[11], sf.v[12]);
-        VMin4(sf.v[15], sf.v[15], sf.v[13]);
-        VMin4(sf.v[15], sf.v[15], sf.v[14]);
-
-        VMax4(sf.red, sf.v[11], sf.v[12]);
-        VMax4(sf.red, sf.red, sf.v[13]);
-        VMax4(sf.red, sf.red, sf.v[14]);
-        VSub4(sf.v[15], sf.red, sf.v[15]);
-
-        // 2) Exact nearest-neighbor d_nn -> sf.v[10] from {d00, d10, d01, d11} in 2 single-issue Mode-2 selects!
-        VCmpBC1_4(sf, v_wx, sf.c_half_64, AscendC::CMPMODE::GE);
-        VSel4(sf.v[10], sf.v[12], sf.v[11]);
-        VSel4(sf.red,   sf.v[14], sf.v[13]);
-        VCmpBC1Sel4(sf, sf.v[10], v_wy, sf.c_half_64, AscendC::CMPMODE::GE, sf.red, sf.v[10]);
-
-        // 3) Bilinear interpolation -> sf.v[11]
-        VSub4(sf.v[12], sf.v[12], sf.v[11]);
-        VMul4(sf.v[12], sf.v[12], v_wx);
-        VAdd4(sf.v[11], sf.v[11], sf.v[12]);
-
-        VSub4(sf.v[14], sf.v[14], sf.v[13]);
-        VMul4(sf.v[14], sf.v[14], v_wx);
-        VAdd4(sf.v[13], sf.v[13], sf.v[14]);
-
-        VSub4(sf.v[13], sf.v[13], sf.v[11]);
-        VMul4(sf.v[13], sf.v[13], v_wy);
-        VAdd4(sf.v[11], sf.v[11], sf.v[13]);
-
-        // 4) Select d_nn (sf.v[10]) where span > 85.0 cm, else d_bilin (sf.v[11]) -> sf.v[13]
-        VCmpSSel4(sf, sf.v[13], sf.v[15], 85.0f, sf.v[14], AscendC::CMPMODE::GT, sf.v[10], sf.v[11]);
-
         if (first) {
-            VAdds4(out_d, sf.v[13], 0.0f);
+            AscendC::Gather(sf.v[10], d_face, o00_u32, 0u, 64ull, 4, 8);
+            AscendC::Gather(sf.v[11], d_face, o10_u32, 0u, 64ull, 4, 8);
+            AscendC::Gather(sf.v[12], d_face, o01_u32, 0u, 64ull, 4, 8);
+            AscendC::Gather(sf.v[13], d_face, o11_u32, 0u, 64ull, 4, 8);
             first = false;
         } else {
-            VCmpBC1Sel4(sf, out_d, v_fbit, sf.c_fbit[f], AscendC::CMPMODE::EQ, sf.v[13], out_d);
+            AscendC::Gather(sf.v[14], d_face, o00_u32, 0u, 64ull, 4, 8);
+            AscendC::Gather(sf.red,  d_face, o10_u32, 0u, 64ull, 4, 8);
+            VCmpBC1_4(sf, v_fbit, sf.c_fbit[f], AscendC::CMPMODE::EQ);
+            VSel4(sf.v[10], sf.v[14], sf.v[10]);
+            VSel4(sf.v[11], sf.red,  sf.v[11]);
+            AscendC::Gather(sf.v[14], d_face, o01_u32, 0u, 64ull, 4, 8);
+            AscendC::Gather(sf.red,  d_face, o11_u32, 0u, 64ull, 4, 8);
+            VCmpBC1_4(sf, v_fbit, sf.c_fbit[f], AscendC::CMPMODE::EQ);
+            VSel4(sf.v[12], sf.v[14], sf.v[12]);
+            VSel4(sf.v[13], sf.red,  sf.v[13]);
         }
     }
+
+    // 1) Exact nearest-neighbor d_nn -> sf.v[14] from merged corners
+    VCmpBC1_4(sf, v_wx, sf.c_half_64, AscendC::CMPMODE::GE);
+    VSel4(sf.v[14], sf.v[11], sf.v[10]);
+    VSel4(sf.red,   sf.v[13], sf.v[12]);
+    VCmpBC1Sel4(sf, sf.v[14], v_wy, sf.c_half_64, AscendC::CMPMODE::GE, sf.red, sf.v[14]);
+
+    // 2) Bilinear interpolation on merged corners -> sf.red
+    VSub4(sf.red, sf.v[11], sf.v[10]);
+    VMul4(sf.red, sf.red, v_wx);
+    VAdd4(sf.red, sf.v[10], sf.red);
+
+    VSub4(sf.v[15], sf.v[13], sf.v[12]);
+    VMul4(sf.v[15], sf.v[15], v_wx);
+    VAdd4(sf.v[15], sf.v[12], sf.v[15]);
+
+    VSub4(sf.v[15], sf.v[15], sf.red);
+    VMul4(sf.v[15], sf.v[15], v_wy);
+    VAdd4(sf.red, sf.red, sf.v[15]);
+
+    // 3) Span = dmax - dmin over merged corners (corners fully consumed below) -> sf.v[10]
+    VMin4(sf.v[15], sf.v[10], sf.v[11]);
+    VMin4(sf.v[15], sf.v[15], sf.v[12]);
+    VMin4(sf.v[15], sf.v[15], sf.v[13]);
+    VMax4(sf.v[10], sf.v[10], sf.v[11]);
+    VMax4(sf.v[10], sf.v[10], sf.v[12]);
+    VMax4(sf.v[10], sf.v[10], sf.v[13]);
+    VSub4(sf.v[10], sf.v[10], sf.v[15]);
+
+    // 4) Select d_nn (sf.v[14]) where span > 85.0 cm, else d_bilin (sf.red) -> out_d
+    VCmpSSel4(sf, out_d, sf.v[10], 85.0f, sf.v[11], AscendC::CMPMODE::GT, sf.v[14], sf.red);
 }
 
 __aicore__ inline void sample_probe_depth_bilin_256(
@@ -890,6 +1111,8 @@ __aicore__ inline void sample_probe_depth_bilin_256(
     const auto& v_fx   = sf.v[4];
     const auto& v_fy   = sf.v[5];
     dir_to_cubemap_uv_256(ux, uy, uz, S, v_fbit, v_fx, v_fy, sf);
+    const bool multi_f = (superset_fmask & (superset_fmask - 1u)) != 0u;
+    if (multi_f) face_mask_reduce_start(v_fbit, sf.red);
 
     AscendC::LocalTensor<int32_t> ix0 = sf.v[6].ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> iy0 = sf.v[7].ReinterpretCast<int32_t>();
@@ -903,28 +1126,28 @@ __aicore__ inline void sample_probe_depth_bilin_256(
     VSub4(v_wx, v_fx, v_wx);
     VSub4(v_wy, v_fy, v_wy);
 
-    AscendC::LocalTensor<int32_t> ix1 = sf.v[11].ReinterpretCast<int32_t>();
-    AscendC::LocalTensor<int32_t> iy1 = sf.v[12].ReinterpretCast<int32_t>();
-    VAddsI4(ix1, ix0, 1);
-    VMinsI4(ix1, ix1, S - 1);
-    VAddsI4(iy1, iy0, 1);
-    VMinsI4(iy1, iy1, S - 1);
-
+    // R1: dir_to_cubemap_uv_256 pre-clamps fx/fy into [0, S-1-1e-4], so floor() is in
+    // [0, S-2] and ix0+1 <= S-1 — the per-axis +1/S-1 clamps are provably no-ops (removed).
+    // Corner byte offsets collapse to o00 + {4, S*4, S*4+4} (exact integer identities):
     VShlI4(ix0, ix0, 2);
-    VShlI4(ix1, ix1, 2);
     VMulsI4(iy0, iy0, S * 4);
-    VMulsI4(iy1, iy1, S * 4);
 
     AscendC::LocalTensor<int32_t> o00 = v_fx.ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> o10 = v_fy.ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> o01 = sf.v[6].ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> o11 = sf.v[7].ReinterpretCast<int32_t>();
     VAddI4(o00, iy0, ix0);
-    VAddI4(o10, iy0, ix1);
-    VAddI4(o01, iy1, ix0);
-    VAddI4(o11, iy1, ix1);
+    VAddsI4(o10, o00, 4);
+    VAddsI4(o01, o00, S * 4);
+    VAddsI4(o11, o10, S * 4);
+    if (S == 1) {
+        // Degenerate 1x1 face: all four bilinear corners collapse to texel 0.
+        VAddsI4(o10, o00, 0);
+        VAddsI4(o01, o00, 0);
+        VAddsI4(o11, o00, 0);
+    }
 
-    const uint32_t fmask = resolve_exact_face_mask_256(v_fbit, sf.red, superset_fmask);
+    const uint32_t fmask = multi_f ? face_mask_reduce_finish(sf.red, superset_fmask) : superset_fmask;
     gather_depth_bilin_from_offsets_256(
         cache, probes_rad_cm, p_idx, S, fmask, v_fbit,
         o00.ReinterpretCast<uint32_t>(), o10.ReinterpretCast<uint32_t>(),
@@ -994,6 +1217,36 @@ __aicore__ inline void gather_rgb_texels_256(
     VAdds4(out_g, s2, 0.0f);
 }
 
+// Two-plane 16-bit RGB gather (plane0 = R | G<<8, plane1 = B) - 2 Gather + 3 Casts, no parity select
+__aicore__ inline void gather_rgb_texels_256_2plane(
+    const AscendC::LocalTensor<uint8_t>& rgb_u8,
+    int32_t S,
+    const AscendC::LocalTensor<int32_t>& idx_i32,
+    const AscendC::LocalTensor<float>& out_r,
+    const AscendC::LocalTensor<float>& out_g,
+    const AscendC::LocalTensor<float>& out_b,
+    const AscendC::LocalTensor<float>& s0,
+    const AscendC::LocalTensor<float>& s1
+) {
+    AscendC::LocalTensor<int32_t> t_off = s0.ReinterpretCast<int32_t>();
+    VShlI4(t_off, idx_i32, 1);
+    AscendC::LocalTensor<uint16_t> src_lo = rgb_u8.ReinterpretCast<uint16_t>();
+    AscendC::LocalTensor<uint16_t> src_hi = src_lo[rgb_two_plane_plane_elems(S)];
+    AscendC::LocalTensor<uint16_t> w0 = s1.ReinterpretCast<uint16_t>();
+    AscendC::LocalTensor<uint16_t> w1 = w0[VEC_N];
+    AscendC::Gather(w0, src_lo, t_off.ReinterpretCast<uint32_t>(), 0u, VEC_N);
+    AscendC::Gather(w1, src_hi, t_off.ReinterpretCast<uint32_t>(), 0u, VEC_N);
+    AscendC::LocalTensor<uint16_t> u_lo0 = s0.ReinterpretCast<uint16_t>();
+    AscendC::LocalTensor<uint16_t> u_hi0 = u_lo0[VEC_N];
+    VShlU16_2(u_lo0, w0, 8);
+    VShrU16_2(u_lo0, u_lo0, 8);
+    VShrU16_2(u_hi0, w0, 8);
+    SetMask64();
+    VCastI16ToF4(out_r, u_lo0.ReinterpretCast<int16_t>());
+    VCastI16ToF4(out_g, u_hi0.ReinterpretCast<int16_t>());
+    VCastI16ToF4(out_b, w1.ReinterpretCast<int16_t>());
+}
+
 // Fused Converged-Ray Final Depth + Occlusion Residual + Bilinear RGB Lookup (Single UV Projection & Exact 6-Bit fmask!)
 __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     UbCubemapCache& cache,
@@ -1025,6 +1278,8 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     const auto& v_fx   = sf.v[4];
     const auto& v_fy   = sf.v[5];
     dir_to_cubemap_uv_256(ux, uy, uz, S, v_fbit, v_fx, v_fy, sf);
+    const bool multi_f = (superset_fmask & (superset_fmask - 1u)) != 0u;
+    if (multi_f) face_mask_reduce_start(v_fbit, sf.red);
 
     AscendC::LocalTensor<int32_t> ix0 = sf.v[6].ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> iy0 = sf.v[7].ReinterpretCast<int32_t>();
@@ -1038,15 +1293,10 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     VSub4(v_wx, v_fx, v_wx);
     VSub4(v_wy, v_fy, v_wy);
 
-    AscendC::LocalTensor<int32_t> ix1 = sf.v[10].ReinterpretCast<int32_t>();
-    AscendC::LocalTensor<int32_t> iy1 = sf.v[11].ReinterpretCast<int32_t>();
-    VAddsI4(ix1, ix0, 1);
-    VMinsI4(ix1, ix1, S - 1);
-    VAddsI4(iy1, iy0, 1);
-    VMinsI4(iy1, iy1, S - 1);
-
+    // R1: fx/fy pre-clamped by dir_to_cubemap_uv_256 -> floor in [0, S-2]; the +1/S-1 clamps
+    // were provably no-ops (removed). Texel indices collapse to i00 + {1, S, S+1} and byte
+    // offsets to o00 + {4, S*4, S*4+4} (exact integer identities, 0 ULP).
     VMulsI4(iy0, iy0, S);
-    VMulsI4(iy1, iy1, S);
 
     // Unscaled texel indices i00..i11 in sf.v[4..7] (kept alive for RGB!)
     AscendC::LocalTensor<int32_t> i00 = sf.v[4].ReinterpretCast<int32_t>();
@@ -1054,9 +1304,9 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     AscendC::LocalTensor<int32_t> i01 = sf.v[6].ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> i11 = sf.v[7].ReinterpretCast<int32_t>();
     VAddI4(i00, iy0, ix0);
-    VAddI4(i10, iy0, ix1);
-    VAddI4(i01, iy1, ix0);
-    VAddI4(i11, iy1, ix1);
+    VAddsI4(i10, i00, 1);
+    VAddsI4(i01, i00, S);
+    VAddsI4(i11, i10, S);
 
     // Scaled float-depth byte offsets o00..o11 in sf.v[0..2] & out_b (temporary before RGB!)
     AscendC::LocalTensor<int32_t> o00 = sf.v[0].ReinterpretCast<int32_t>();
@@ -1064,11 +1314,20 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     AscendC::LocalTensor<int32_t> o01 = sf.v[2].ReinterpretCast<int32_t>();
     AscendC::LocalTensor<int32_t> o11 = out_b.ReinterpretCast<int32_t>();
     VShlI4(o00, i00, 2);
-    VShlI4(o10, i10, 2);
-    VShlI4(o01, i01, 2);
-    VShlI4(o11, i11, 2);
+    VAddsI4(o10, o00, 4);
+    VAddsI4(o01, o00, S * 4);
+    VAddsI4(o11, o10, S * 4);
+    if (S == 1) {
+        // Degenerate 1x1 face: all four corner indices collapse to texel 0.
+        VAddsI4(i10, i00, 0);
+        VAddsI4(i01, i00, 0);
+        VAddsI4(i11, i00, 0);
+        VAddsI4(o10, o00, 0);
+        VAddsI4(o01, o00, 0);
+        VAddsI4(o11, o00, 0);
+    }
 
-    const uint32_t fmask = resolve_exact_face_mask_256(v_fbit, sf.red, superset_fmask);
+    const uint32_t fmask = multi_f ? face_mask_reduce_finish(sf.red, superset_fmask) : superset_fmask;
 
     // 3) Final depth -> out_r (temporary), then occlusion residual -> out_err
     gather_depth_bilin_from_offsets_256(
@@ -1085,7 +1344,18 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     vec_rcp_nr4(sf.v[12], sf.v[11], sf.v[13]);
     VMul4(out_err, sf.v[10], sf.v[12]);
 
-    // 4) Bilinear RGB directly using ALREADY-COMPUTED v_fbit (v[3]), i00..i11 (v[4..7]), v_wx/v_wy (v[8..9]), fmask!
+    // 4) Bilinear RGB - R2/L4: the four bilinear weights are face-independent
+    // ((1-wx)*(1-wy), wx*(1-wy), (1-wx)*wy, wx*wy, each *inv255), so they are hoisted
+    // out of the fmask face loop (-16 PIPE_V ops per face; per-face cost 37 -> 21 ops).
+    // Bit-equal (0 ULP): each hoisted weight runs the exact op sequence of the in-loop
+    // chain it replaces (VMuls(-1) -> VAdds(1) -> VMul -> VMuls(inv255)) on the same
+    // operands, computed once instead of once-per-face; per-corner multiply/accumulate
+    // order is unchanged.
+    // UB slot accounting (17/17, zero layout change): v[0..2]=fr/g/fb accumulators,
+    // v[3]=fbit, v[4..7]=i00..i11, v[8]=w11 + v[9]=w10 (wx/wy die at the hoist and are
+    // recycled), v[15]=w01 + red=w00 (free after face_mask_reduce_finish / vec_rcp_nr4),
+    // v[10..12]=corner cr/cg/cb, v[13]=gather t_off/unpack, v[14]=gathered u16 planes.
+    // red is not touched by VCmpBC1_4 (cmpmask_u8 only) or the 2-plane gather.
     bool first = true;
     constexpr float inv255 = 1.0f / 255.0f;
     const auto& fr = sf.v[0];
@@ -1094,52 +1364,60 @@ __aicore__ inline void sample_probe_final_depth_and_rgb_256(
     const auto& cr = sf.v[10];
     const auto& cg = sf.v[11];
     const auto& cb = sf.v[12];
+    const auto& w11 = sf.v[8];
+    const auto& w10 = sf.v[9];
+    const auto& w01 = sf.v[15];
+    const auto& w00 = sf.red;
+
+    // Hoist order matters: v[8]/v[9] still hold wx/wy here and EVERY chain must read
+    // them before v[8]/v[9] are recycled as w11/w10 (R2 EXP-1/2/3 lesson: recycling
+    // wx first made (1-wx)/w01/w00 read w11 = silent wrong-RGB, EXP-2 hash ae83d0d2).
+    // 1) (1-wy) -> v[14], (1-wx) -> v[13]  2) w00/w01 (read wx+wy)  3) w10 product
+    // into v[13] scratch  4) w11 into v[8] (kills wx, last read here)  5) w10 -> v[9]
+    // (kills wy, last read by w11 one op earlier).
+    VMuls4(sf.v[14], v_wy, -1.0f);     // (1-wy)          [reads wy]
+    VAdds4(sf.v[14], sf.v[14], 1.0f);
+    VMuls4(sf.v[13], v_wx, -1.0f);     // (1-wx)          [reads wx]
+    VAdds4(sf.v[13], sf.v[13], 1.0f);
+    VMul4(w00, sf.v[13], sf.v[14]);    // w00 = (1-wx)*(1-wy)
+    VMuls4(w00, w00, inv255);
+    VMul4(w01, sf.v[13], v_wy);        // w01 = (1-wx)*wy [reads wy]
+    VMuls4(w01, w01, inv255);
+    VMul4(sf.v[13], v_wx, sf.v[14]);   // wx*(1-wy)       [reads wx]
+    VMuls4(sf.v[13], sf.v[13], inv255);
+    VMul4(w11, v_wx, v_wy);            // w11 = wx*wy     [last read of wx and wy]
+    VMuls4(w11, w11, inv255);
+    VAdds4(w10, sf.v[13], 0.0f);       // w10 = wx*(1-wy)*inv255 -> persistent v[9]
 
     for (int32_t f = 0; f < 6; ++f) {
         if ((fmask & (1u << static_cast<uint32_t>(f))) == 0u) continue;
         cache.ensure_rgb_face(probes_rgb, p_idx, f, S);
 
-        gather_rgb_texels_256(cache.rgb_u8, i00, fr, fg, fb, sf.v[13], sf.v[14], sf.v[15], sf.red, sf);
-        VMuls4(sf.v[13], v_wx, -1.0f);
-        VAdds4(sf.v[13], sf.v[13], 1.0f);
-        VMuls4(sf.v[14], v_wy, -1.0f);
-        VAdds4(sf.v[14], sf.v[14], 1.0f);
-        VMul4(sf.v[15], sf.v[13], sf.v[14]);
-        VMuls4(sf.v[15], sf.v[15], inv255);
-        VMul4(fr, fr, sf.v[15]);
-        VMul4(fg, fg, sf.v[15]);
-        VMul4(fb, fb, sf.v[15]);
+        gather_rgb_texels_256_2plane(cache.rgb_u8, S, i00, fr, fg, fb, sf.v[13], sf.v[14]);
+        VMul4(fr, fr, w00);
+        VMul4(fg, fg, w00);
+        VMul4(fb, fb, w00);
 
-        gather_rgb_texels_256(cache.rgb_u8, i10, cr, cg, cb, sf.v[13], sf.v[14], sf.v[15], sf.red, sf);
-        VMuls4(sf.v[14], v_wy, -1.0f);
-        VAdds4(sf.v[14], sf.v[14], 1.0f);
-        VMul4(sf.v[15], v_wx, sf.v[14]);
-        VMuls4(sf.v[15], sf.v[15], inv255);
-        VMul4(cr, cr, sf.v[15]);
-        VMul4(cg, cg, sf.v[15]);
-        VMul4(cb, cb, sf.v[15]);
+        gather_rgb_texels_256_2plane(cache.rgb_u8, S, i10, cr, cg, cb, sf.v[13], sf.v[14]);
+        VMul4(cr, cr, w10);
+        VMul4(cg, cg, w10);
+        VMul4(cb, cb, w10);
         VAdd4(fr, fr, cr);
         VAdd4(fg, fg, cg);
         VAdd4(fb, fb, cb);
 
-        gather_rgb_texels_256(cache.rgb_u8, i01, cr, cg, cb, sf.v[13], sf.v[14], sf.v[15], sf.red, sf);
-        VMuls4(sf.v[13], v_wx, -1.0f);
-        VAdds4(sf.v[13], sf.v[13], 1.0f);
-        VMul4(sf.v[15], sf.v[13], v_wy);
-        VMuls4(sf.v[15], sf.v[15], inv255);
-        VMul4(cr, cr, sf.v[15]);
-        VMul4(cg, cg, sf.v[15]);
-        VMul4(cb, cb, sf.v[15]);
+        gather_rgb_texels_256_2plane(cache.rgb_u8, S, i01, cr, cg, cb, sf.v[13], sf.v[14]);
+        VMul4(cr, cr, w01);
+        VMul4(cg, cg, w01);
+        VMul4(cb, cb, w01);
         VAdd4(fr, fr, cr);
         VAdd4(fg, fg, cg);
         VAdd4(fb, fb, cb);
 
-        gather_rgb_texels_256(cache.rgb_u8, i11, cr, cg, cb, sf.v[13], sf.v[14], sf.v[15], sf.red, sf);
-        VMul4(sf.v[15], v_wx, v_wy);
-        VMuls4(sf.v[15], sf.v[15], inv255);
-        VMul4(cr, cr, sf.v[15]);
-        VMul4(cg, cg, sf.v[15]);
-        VMul4(cb, cb, sf.v[15]);
+        gather_rgb_texels_256_2plane(cache.rgb_u8, S, i11, cr, cg, cb, sf.v[13], sf.v[14]);
+        VMul4(cr, cr, w11);
+        VMul4(cg, cg, w11);
+        VMul4(cb, cb, w11);
         VAdd4(fr, fr, cr);
         VAdd4(fg, fg, cg);
         VAdd4(fb, fb, cb);
@@ -1171,7 +1449,9 @@ __aicore__ inline void generate_tile_rays_256(
     const AscendC::LocalTensor<float>& out_dy,
     const AscendC::LocalTensor<float>& out_dz,
     const AscendC::LocalTensor<float>& out_cos,
-    VecScratchFile& sf
+    VecScratchFile& sf,
+    float cx,
+    float cy
 ) {
     const float px0 = static_cast<float>(tx * VEC_TILE_SZ);
     const float py0 = static_cast<float>(ty * VEC_TILE_SZ);
@@ -1181,13 +1461,13 @@ __aicore__ inline void generate_tile_rays_256(
 
     VAdds4(rx, sf.lx_base, px0);
     VMins4(rx, rx, fW - 0.5f);
-    VAdds4(rx, rx, -0.5f * fW);
+    VAdds4(rx, rx, -cx);
     VMuls4(rx, rx, inv_focal);
 
     VAdds4(ry, sf.ly_base, py0);
     VMins4(ry, ry, fH - 0.5f);
     VMuls4(ry, ry, -1.0f);
-    VAdds4(ry, ry, 0.5f * fH);
+    VAdds4(ry, ry, cy);
     VMuls4(ry, ry, inv_focal);
 
     VMuls4(out_dx, rx, right.x);
@@ -1470,6 +1750,8 @@ __aicore__ inline void project_and_shade_verts_simd(
     __gm__ const float* v_col,
     __gm__ const int32_t* v_link,
     __gm__ const float* poses,
+    __gm__ const float* link_mat_dr,
+    __gm__ const float* world_light_dr,
     __ubuf__ float* ub_pv_f,
     __gm__ float* gm_pv_f,
     bool use_ub_pv,
@@ -1485,7 +1767,7 @@ __aicore__ inline void project_and_shade_verts_simd(
     if (L > 32) {
         for (int32_t vid = 0; vid < V; ++vid) {
             SpatialRTAscendProjVert pv = project_and_shade_one_vert(
-                vid, v_pos, v_nrm, v_col, v_link, poses, cam, L, W, H, exp_scale
+                vid, v_pos, v_nrm, v_col, v_link, poses, link_mat_dr, world_light_dr, cam, L, W, H, exp_scale
             );
             store_pv(ub_pv_f, gm_pv_f, use_ub_pv, vid, pv);
         }
@@ -1521,10 +1803,16 @@ __aicore__ inline void project_and_shade_verts_simd(
         lm20[lid] = xz - wy;          lm21[lid] = yz + wx;          lm22[lid] = 1.0f - (xx + yy);
     }
 
-    const AscFloat3 l_sun  = f3_norm({-0.48f, -0.36f, 0.80f});
+    AscFloat3 l_sun = f3_norm({-0.48f, -0.36f, 0.80f});
+    float exp_eff = exp_scale;
+    if (world_light_dr != nullptr) {
+        __gm__ const float* wl = world_light_dr + size_t(cam.world_idx) * 4u;
+        l_sun = f3_norm({wl[0], wl[1], wl[2]});
+        exp_eff = exp_scale * wl[3];
+    }
     const AscFloat3 l_fill = f3_norm({ 0.42f,  0.55f, 0.72f});
-    const float half_W = 0.5f * static_cast<float>(W);
-    const float half_H = 0.5f * static_cast<float>(H);
+    const float half_W = cam.cx;
+    const float half_H = cam.cy;
     const float ex = cam.eye[0],   ey = cam.eye[1],   ez = cam.eye[2];
     const float fx = cam.fwd[0],   fy = cam.fwd[1],   fz = cam.fwd[2];
     const float rx = cam.right[0], ry = cam.right[1], rz = cam.right[2];
@@ -1561,10 +1849,18 @@ __aicore__ inline void project_and_shade_verts_simd(
             p3[i] = lm00[lid] * nx + lm01[lid] * ny + lm02[lid] * nz;
             p4[i] = lm10[lid] * nx + lm11[lid] * ny + lm12[lid] * nz;
             p5[i] = lm20[lid] * nx + lm21[lid] * ny + lm22[lid] * nz;
-            p6[i] = v_col[vid * 4 + 0];
-            p7[i] = v_col[vid * 4 + 1];
-            p8[i] = v_col[vid * 4 + 2];
-            p9[i] = v_col[vid * 4 + 3];
+            float vc_r = v_col[vid * 4 + 0];
+            float vc_g = v_col[vid * 4 + 1];
+            float vc_b = v_col[vid * 4 + 2];
+            float vc_a = v_col[vid * 4 + 3];
+            if (link_mat_dr != nullptr && vc_a >= -1.5f) {
+                __gm__ const float* lm = link_mat_dr + (size_t(cam.world_idx) * size_t(L) + size_t(lid)) * 4u;
+                apply_link_material_dr(lm[3], lm, vc_r, vc_g, vc_b, vc_a);
+            }
+            p6[i] = vc_r;
+            p7[i] = vc_g;
+            p8[i] = vc_b;
+            p9[i] = vc_a;
         }
         for (int32_t i = cnt; i < static_cast<int32_t>(reps) * 64; ++i) {
             p0[i] = 0.0f; p1[i] = 0.0f; p2[i] = 100.0f;
@@ -1748,7 +2044,7 @@ __aicore__ inline void project_and_shade_verts_simd(
         constexpr float inv_gamma = 1.0f / 2.2f;
         for (int c = 0; c < 3; ++c) {
             const auto& out_c = sf.v[3 + c];
-            AscendC::Muls<float, false>(sf.v[0], out_c, exp_scale, 64ull, reps, {1, 1, 8, 8});
+            AscendC::Muls<float, false>(sf.v[0], out_c, exp_eff, 64ull, reps, {1, 1, 8, 8});
             AscendC::Maxs<float, false>(sf.v[0], sf.v[0], 0.0f, 64ull, reps, {1, 1, 8, 8});
 
             AscendC::Muls<float, false>(sf.v[1], sf.v[0], 2.51f, 64ull, reps, {1, 1, 8, 8});
@@ -1831,8 +2127,6 @@ template <typename TriIdPtr>
 __aicore__ inline void rasterize_tile_triangles_256(
     int32_t tile_tri_cnt,
     TriIdPtr ub_tile_tri_ids,
-    __ubuf__ const float* ub_tile_tris_f,
-    int32_t preload_lim,
     __gm__ const int32_t* tris,
     __ubuf__ const float* ub_pv_f,
     __gm__ const float* cam_pv_gm_f,
@@ -1857,13 +2151,26 @@ __aicore__ inline void rasterize_tile_triangles_256(
 
     for (int32_t k = 0; k < tile_tri_cnt; ++k) {
         AscSharedTri t;
-        if (k < preload_lim) {
-            t = load_tri_ub(ub_tile_tris_f, k);
-        } else {
+        {
+            // r4 L1 preload bypass made this the only path (preload_lim was 0 at
+            // every call site); r5 S3 removed the dead staged branch.
             int32_t tid = ub_tile_tri_ids[k];
             SpatialRTAscendProjVert a = load_pv(ub_pv_f, cam_pv_gm_f, use_ub_pv, tris[tid * 3 + 0]);
             SpatialRTAscendProjVert b = load_pv(ub_pv_f, cam_pv_gm_f, use_ub_pv, tris[tid * 3 + 1]);
             SpatialRTAscendProjVert c = load_pv(ub_pv_f, cam_pv_gm_f, use_ub_pv, tris[tid * 3 + 2]);
+            // r4 L3: exact bbox pre-test on raw projected coords (min/max are
+            // swap-invariant => same predicate as the post-build check). Skips the
+            // make_shared_tri build for out-of-tile tris; survivors take the
+            // identical code path below (0-ULP).
+            {
+                const float p_xmin = asc_fminf(a.sx, asc_fminf(b.sx, c.sx));
+                const float p_xmax = asc_fmaxf(a.sx, asc_fmaxf(b.sx, c.sx));
+                const float p_ymin = asc_fminf(a.sy, asc_fminf(b.sy, c.sy));
+                const float p_ymax = asc_fmaxf(a.sy, asc_fmaxf(b.sy, c.sy));
+                if (p_xmax < tile_xmin || p_xmin > tile_xmax || p_ymax < tile_ymin || p_ymin > tile_ymax) {
+                    continue;
+                }
+            }
             t = make_shared_tri(a, b, c);
         }
         if (t.inv_area == 0.0f) continue;
@@ -1974,6 +2281,7 @@ __aicore__ inline void apply_oak_material_tile_256(
     int32_t world_i,
     const SpatialRTAscendCam& cam,
     __gm__ const float* poses,
+    __gm__ const float* world_table_dr,
     const AscendC::LocalTensor<float>& best_z,
     const AscendC::LocalTensor<float>& best_mat,
     const AscendC::LocalTensor<float>& best_r,
@@ -1998,7 +2306,7 @@ __aicore__ inline void apply_oak_material_tile_256(
                 float g_val = best_g.GetValue(idx);
                 float b_val = best_b.GetValue(idx);
                 apply_oak_material_if_needed(
-                    px_start + lx, py_start + ly, W, H, L, world_i, cam, poses,
+                    px_start + lx, py_start + ly, W, H, L, world_i, cam, poses, world_table_dr,
                     z_val, m_val, r_val, g_val, b_val
                 );
                 best_r.SetValue(idx, r_val);
@@ -2061,19 +2369,24 @@ __aicore__ inline void write_tile_output_256(
             AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID3);
             out_mte3_pending = true;
         } else {
-            AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID3);
-            AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID3);
+            // Arbitrary-width / partial-tile output: MTE3 DataCopyPad per row (byte-granular DMA).
+            // Avoids cached scalar GM stores + per-core dcci ENTIRE_DATA_CACHE false sharing (ISSUE-001).
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID3);
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID3);
             __gm__ half* out_rgbd_gm = reinterpret_cast<__gm__ half*>(out_frames_gm);
+            AscendC::DataCopyExtParams cp{};
+            cp.blockCount = 1;
+            cp.blockLen = static_cast<uint32_t>(tile_w) * 8u;  // 4 half per pixel = 8 bytes/px
+            cp.srcStride = 0;
+            cp.dstStride = 0;
             for (int32_t ly = 0; ly < tile_h; ++ly) {
                 size_t row_gm = ((size_t(cam_i) * size_t(H) + size_t(py_start + ly)) * size_t(W) + size_t(px_start)) * 4u;
-                for (int32_t lx = 0; lx < tile_w; ++lx) {
-                    uint32_t base = static_cast<uint32_t>((ly * 16 + lx) * 4);
-                    out_rgbd_gm[row_gm + lx * 4 + 0] = ub_out_f16.GetValue(base + 0);
-                    out_rgbd_gm[row_gm + lx * 4 + 1] = ub_out_f16.GetValue(base + 1);
-                    out_rgbd_gm[row_gm + lx * 4 + 2] = ub_out_f16.GetValue(base + 2);
-                    out_rgbd_gm[row_gm + lx * 4 + 3] = ub_out_f16.GetValue(base + 3);
-                }
+                AscendC::GlobalTensor<half> gm_dst;
+                gm_dst.SetGlobalBuffer(out_rgbd_gm + row_gm, static_cast<uint64_t>(tile_w) * 4u);
+                AscendC::DataCopyPad<half>(gm_dst, ub_out_f16[ly * 64], cp);
             }
+            AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID3);
+            out_mte3_pending = true;
         }
     } else {
         AscendC::LocalTensor<half> h_tmp = sf.v[6].ReinterpretCast<half>();
@@ -2094,14 +2407,25 @@ __aicore__ inline void write_tile_output_256(
         }
         AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID3);
         AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID3);
+        AscendC::LocalTensor<uint8_t> row_stage = ub_out_f16.ReinterpretCast<uint8_t>();
+        AscendC::DataCopyExtParams cp{};
+        cp.blockCount = 1;
+        cp.blockLen = static_cast<uint32_t>(tile_w) * 3u;
+        cp.srcStride = 0;
+        cp.dstStride = 0;
         for (int32_t ly = 0; ly < tile_h; ++ly) {
-            size_t row_gm = ((size_t(cam_i) * size_t(H) + size_t(py_start + ly)) * size_t(W) + size_t(px_start)) * 3u;
             for (int32_t lx = 0; lx < tile_w; ++lx) {
                 uint32_t idx = static_cast<uint32_t>(ly * 16 + lx);
-                out_frames_gm[row_gm + lx * 3 + 0] = u8_r.GetValue(idx);
-                out_frames_gm[row_gm + lx * 3 + 1] = u8_g.GetValue(idx);
-                out_frames_gm[row_gm + lx * 3 + 2] = u8_b.GetValue(idx);
+                row_stage.SetValue(lx * 3 + 0, u8_r.GetValue(idx));
+                row_stage.SetValue(lx * 3 + 1, u8_g.GetValue(idx));
+                row_stage.SetValue(lx * 3 + 2, u8_b.GetValue(idx));
             }
+            AscendC::PipeBarrier<PIPE_ALL>();
+            size_t row_gm = ((size_t(cam_i) * size_t(H) + size_t(py_start + ly)) * size_t(W) + size_t(px_start)) * 3u;
+            AscendC::GlobalTensor<uint8_t> gm_dst;
+            gm_dst.SetGlobalBuffer(out_frames_gm + row_gm, static_cast<uint64_t>(tile_w) * 3u);
+            AscendC::DataCopyPad<uint8_t>(gm_dst, row_stage, cp);
+            AscendC::PipeBarrier<PIPE_ALL>();
         }
     }
 }

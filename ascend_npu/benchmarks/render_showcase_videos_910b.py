@@ -35,7 +35,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))
 _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
-from spatialrt_ascend import AscendRuntime, NpuBuffer
+from spatialrt_ascend import AscendRuntime, NpuBuffer, pack_probes_rgb_two_plane
 
 
 # =============================================================================
@@ -414,7 +414,7 @@ def render_video1_tabletop_manip(rt: AscendRuntime, cap: dict, gold: dict, out_d
     d_vlnk = NpuBuffer(rt, mesh["v_link"])
     d_tris = NpuBuffer(rt, mesh["tris"])
     d_ppos = NpuBuffer(rt, cap["probes_pos_cm"].astype(np.float32))
-    d_prgb = NpuBuffer(rt, cap["probes_rgb_u8"].astype(np.uint8))
+    d_prgb = NpuBuffer(rt, pack_probes_rgb_two_plane(cap["probes_rgb_u8"].astype(np.uint8)))
     d_prad = NpuBuffer(rt, cap["probes_rad_cm"].astype(np.float32))
 
     base_arm = gold["poses"][0, :10].copy()  # World 0 table at [-3, 54, 42.1], top surface z = 44.1 cm
@@ -668,7 +668,7 @@ def render_video2_indoor_multiagent(rt: AscendRuntime, cap: dict, out_dir: Path,
     d_vlnk = NpuBuffer(rt, mesh["v_link"])
     d_tris = NpuBuffer(rt, mesh["tris"])
     d_ppos = NpuBuffer(rt, cap["probes_pos_cm"].astype(np.float32))
-    d_prgb = NpuBuffer(rt, cap["probes_rgb_u8"].astype(np.uint8))
+    d_prgb = NpuBuffer(rt, pack_probes_rgb_two_plane(cap["probes_rgb_u8"].astype(np.uint8)))
     d_prad = NpuBuffer(rt, cap["probes_rad_cm"].astype(np.float32))
 
     d_pose = NpuBuffer(rt, shape=(1, mesh["L"], 7), dtype=np.float32)
@@ -884,7 +884,7 @@ def render_video3_outdoor_bigcity_uav(rt: AscendRuntime, city_cap: dict, out_dir
     d_vlnk = NpuBuffer(rt, mesh["v_link"])
     d_tris = NpuBuffer(rt, mesh["tris"])
     d_ppos = NpuBuffer(rt, ppos_cm)
-    d_prgb = NpuBuffer(rt, city_cap["probes_rgb_u8"].astype(np.uint8))
+    d_prgb = NpuBuffer(rt, pack_probes_rgb_two_plane(city_cap["probes_rgb_u8"].astype(np.uint8)))
     d_prad = NpuBuffer(rt, city_cap["probes_rad_cm"].astype(np.float32))
 
     d_pose = NpuBuffer(rt, shape=(1, mesh["L"], 7), dtype=np.float32)
@@ -1062,7 +1062,7 @@ def render_video4_16world_wall(rt: AscendRuntime, cap: dict, gold: dict, out_dir
     d_vlnk = NpuBuffer(rt, mesh["v_link"])
     d_tris = NpuBuffer(rt, mesh["tris"])
     d_ppos = NpuBuffer(rt, cap["probes_pos_cm"].astype(np.float32))
-    d_prgb = NpuBuffer(rt, cap["probes_rgb_u8"].astype(np.uint8))
+    d_prgb = NpuBuffer(rt, pack_probes_rgb_two_plane(cap["probes_rgb_u8"].astype(np.uint8)))
     d_prad = NpuBuffer(rt, cap["probes_rad_cm"].astype(np.float32))
 
     d_pose = NpuBuffer(rt, shape=(n_worlds, mesh["L"], 7), dtype=np.float32)

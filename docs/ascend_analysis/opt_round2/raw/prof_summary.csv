@@ -1,0 +1,15 @@
+case,mode,fixture,res,B,dynamic,shadow,oak,S,block_num,wall_median_ms,duration_us_median,fps,vec_ratio,scalar_ratio,mte2_ratio,mte3_ratio
+a_canon_dyn_128_n1024,a,canonical,128x128,1024,True,True,False,128,48,17.7662,17648.43,57637.4,0.527,0.566,0.002,0.012
+a_canon_static_128_n1024,a,canonical,128x128,1024,False,False,False,128,48,1.3933,1303.71,734920.8,0.826,0.235,0.024,0.159
+b_canon_dyn_128_n1,b,canonical,128x128,1,True,True,False,128,8,0.8728,787.64,1145.7,0.504,0.486,0.049,0.007
+b_canon_dyn_128_n1024_noshadow,b,canonical,128x128,1024,True,False,False,128,48,83.6193,83373.73,12246.0,0.661,0.355,0.051,0.01
+b_canon_dyn_128_n1024_shadow,b,canonical,128x128,1024,True,True,False,128,48,86.1349,85987.84,11888.3,0.653,0.35,0.05,0.009
+b_canon_dyn_128_n4096,b,canonical,128x128,4096,True,True,False,128,48,334.9147,334494.22,12230.0,0.651,0.351,0.05,0.009
+b_canon_dyn_128_n64,b,canonical,128x128,64,True,True,False,128,48,8.1966,8092.4,7808.1,0.651,0.352,0.049,0.009
+b_canon_dyn_128_oak,b,canonical,128x128,1024,True,True,True,128,48,86.428,86188.7,11848.0,0.653,0.349,0.05,0.009
+b_canon_static_128_n1024,b,canonical,128x128,1024,False,False,False,128,48,63.0855,62916.46,16231.9,0.77,0.21,0.069,0.013
+b_canon_static_80_n1024,b,canonical,80x80,1024,False,False,False,128,48,27.1441,26996.72,37724.6,0.754,0.211,0.084,0.012
+b_light_dyn_128_n1024,b,light,128x128,1024,True,True,False,128,48,56.5808,56409.33,18098.0,0.699,0.294,0.057,0.014
+b_proxy_s192_dyn_128_n256,b,proxy,128x128,256,True,True,False,192,48,274.3079,273936.87,933.3,0.007,0.99,0.0,0.0
+b_s160_dyn_64_n256,b,s160,64x64,256,True,True,False,160,48,80.524,80380.73,3179.2,0.022,0.982,0.0,0.0
+b_s256_dyn_128_n64,b,s256,128x128,64,True,True,False,256,48,92.9329,92765.49,688.7,0.007,0.99,0.0,0.0

@@ -29,6 +29,9 @@ from typing import Any
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from spatialrt_ascend import pack_probes_rgb_two_plane  # noqa: E402
+
 TILE_SZ = 16
 MAX_TILE_TRIS = 4096
 CUDA_MAX_GRID_Y = 65535
@@ -742,7 +745,10 @@ def main() -> None:
         "v_link": upload_np(gold["v_link"]),
         "tris": upload_np(gold["tris"]),
         "p_pos": upload_np(cap["probes_pos_cm"].astype(np.float32)),
-        "p_rgb": upload_np(cap["probes_rgb_u8"].astype(np.uint8)),
+        "p_rgb": upload_np(
+            pack_probes_rgb_two_plane(cap["probes_rgb_u8"].astype(np.uint8))
+            if args.backend == "ascend" else cap["probes_rgb_u8"].astype(np.uint8)
+        ),
         "p_rad": upload_np(cap["probes_rad_cm"].astype(np.float32)),
     }
 

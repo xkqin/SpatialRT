@@ -18,7 +18,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))
 _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
-from spatialrt_ascend import AscendRuntime, NpuBuffer
+from spatialrt_ascend import AscendRuntime, NpuBuffer, pack_probes_rgb_two_plane
 
 
 def compute_rgb_metrics(ref_u8: np.ndarray, tst_u8: np.ndarray) -> dict:
@@ -149,7 +149,7 @@ def main() -> None:
     d_vlnk = NpuBuffer(rt, gold["v_link"])
     d_tris = NpuBuffer(rt, gold["tris"])
     d_ppos = NpuBuffer(rt, cap["probes_pos_cm"].astype(np.float32))
-    d_prgb = NpuBuffer(rt, cap["probes_rgb_u8"].astype(np.uint8))
+    d_prgb = NpuBuffer(rt, pack_probes_rgb_two_plane(cap["probes_rgb_u8"].astype(np.uint8)))
     d_prad = NpuBuffer(rt, cap["probes_rad_cm"].astype(np.float32))
     d_pose = NpuBuffer(rt, gold["poses"])
     d_cdeg = NpuBuffer(rt, gold["cam_deg"])

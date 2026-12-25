@@ -1,0 +1,1282 @@
+{
+  "tag": "auditfix_5a2578e",
+  "run_dir": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e",
+  "status": "FAIL",
+  "compare_rc": 1,
+  "qualification_summary": {
+    "before_dir": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline",
+    "after_dir": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current",
+    "profile": "complete",
+    "max_regress_pct": 3.0,
+    "complete": true,
+    "missing_artifacts": {
+      "before": [],
+      "after": []
+    },
+    "status": "FAIL",
+    "all_pass": false,
+    "gates": [
+      {
+        "gate": "required_artifacts_present",
+        "pass": true,
+        "detail": {
+          "missing_before": [],
+          "missing_after": [],
+          "required_count": 18
+        }
+      },
+      {
+        "gate": "smoke_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "smoke_hash_equivalence",
+        "pass": true,
+        "detail": {
+          "common_hashes": 5,
+          "equal": 5,
+          "different": [],
+          "note": ""
+        }
+      },
+      {
+        "gate": "smoke_after_tests",
+        "pass": true,
+        "detail": "8/8 pass"
+      },
+      {
+        "gate": "parity_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "parity_hash_equivalence",
+        "pass": true,
+        "detail": {
+          "common_hashes": 2,
+          "equal": 2,
+          "different": [],
+          "note": ""
+        }
+      },
+      {
+        "gate": "parity_after_tests",
+        "pass": true,
+        "detail": "6/6 pass"
+      },
+      {
+        "gate": "func_matrix_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "func_matrix_hash_equivalence",
+        "pass": true,
+        "detail": {
+          "common_hashes": 10,
+          "equal": 10,
+          "different": [],
+          "note": "baseline has known ISSUE-001 / fail-closed defects"
+        }
+      },
+      {
+        "gate": "functional_matrix_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "functional_matrix_hash_equivalence",
+        "pass": true,
+        "detail": {
+          "common_hashes": 5,
+          "equal": 5,
+          "different": [],
+          "note": "baseline has known ISSUE-001 / fail-closed defects"
+        }
+      },
+      {
+        "gate": "generalization_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "generalization_hash_equivalence",
+        "pass": true,
+        "detail": {
+          "common_hashes": 0,
+          "equal": 0,
+          "different": [],
+          "note": "baseline has known ISSUE-001 / fail-closed defects"
+        }
+      },
+      {
+        "gate": "extended_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "extended_hash_equivalence",
+        "pass": true,
+        "detail": {
+          "common_hashes": 3,
+          "equal": 3,
+          "different": [],
+          "note": "baseline has known ISSUE-001 / fail-closed defects"
+        }
+      },
+      {
+        "gate": "env_identity_recorded",
+        "pass": true,
+        "detail": {
+          "after_variant": "current",
+          "after_so_sha256": "36ae6466996409799f4c217122a260c5e32197b92b3ddb18a11b245b2c7e2bbe",
+          "soc": "Ascend910B2",
+          "kernel_version": 768
+        }
+      },
+      {
+        "gate": "unittest_after_pass",
+        "pass": true,
+        "detail": {
+          "log_tail": "\n----------------------------------------------------------------------\nRan 44 tests in 0.499s\n\nOK (skipped=29)"
+        }
+      },
+      {
+        "gate": "preview_stats_valid",
+        "pass": true,
+        "detail": {
+          "mode_b_dynamic": {
+            "finite": true,
+            "depth_min_m": 1.73535,
+            "depth_max_m": 5.1875,
+            "sha256": "a94f94f954d0cd7b9d61018361acd40c182a50b3b83b2ef0630363d8c9ebe825"
+          },
+          "mode_a_dynamic": {
+            "finite": true,
+            "depth_min_m": 1.73535,
+            "depth_max_m": 3.0,
+            "sha256": "e2ace754b1e7bbc0cd4d5c2b6be537e2db160cd9d915e23eaf102b82639b5f1c"
+          }
+        }
+      },
+      {
+        "gate": "stability_after_all_pass",
+        "pass": true,
+        "detail": "after all_pass=True"
+      },
+      {
+        "gate": "stability_cases",
+        "pass": true,
+        "detail": [
+          {
+            "case": "mode_b_B256_128x128",
+            "before_ms": 16.7873,
+            "after_ms": 13.0877,
+            "median_ratio": 0.7796,
+            "after_tail_ratio": 0.0041,
+            "after_memory_flat": true,
+            "after_out_finite": true,
+            "pass": true
+          },
+          {
+            "case": "mode_b_B1024_128x128",
+            "before_ms": 61.122,
+            "after_ms": 50.6836,
+            "median_ratio": 0.8292,
+            "after_tail_ratio": 0.0017,
+            "after_memory_flat": true,
+            "after_out_finite": true,
+            "pass": true
+          },
+          {
+            "case": "mode_b_B1024_160x120_nonsquare",
+            "before_ms": 69.2995,
+            "after_ms": 58.1172,
+            "median_ratio": 0.8386,
+            "after_tail_ratio": 0.0017,
+            "after_memory_flat": true,
+            "after_out_finite": true,
+            "pass": true
+          },
+          {
+            "case": "mode_a_B1024_128x128",
+            "before_ms": 8.5347,
+            "after_ms": 7.4771,
+            "median_ratio": 0.8761,
+            "after_tail_ratio": 0.0029,
+            "after_memory_flat": true,
+            "after_out_finite": true,
+            "pass": true
+          },
+          {
+            "case": "mode_b_B8192_128x128_large",
+            "before_ms": 473.0652,
+            "after_ms": 402.3006,
+            "median_ratio": 0.8504,
+            "after_tail_ratio": 0.0005,
+            "after_memory_flat": true,
+            "after_out_finite": true,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "gate": "perf_no_regression_and_hashes",
+        "pass": true,
+        "detail": {
+          "max_regress_pct": 0.0,
+          "rows": [
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 64,
+              "dyn": false,
+              "before_fps": 22120.7,
+              "after_fps": 34781.9,
+              "ratio": 1.5724,
+              "regress_pct": -57.24,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 34736.0,
+              "after_fps": 41915.8,
+              "ratio": 1.2067,
+              "regress_pct": -20.67,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 8192,
+              "dyn": false,
+              "before_fps": 36028.4,
+              "after_fps": 42795.6,
+              "ratio": 1.1878,
+              "regress_pct": -18.78,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 64,
+              "dyn": false,
+              "before_fps": 9749.7,
+              "after_fps": 15781.8,
+              "ratio": 1.6187,
+              "regress_pct": -61.87,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 14878.6,
+              "after_fps": 17762.8,
+              "ratio": 1.1938,
+              "regress_pct": -19.38,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 4096,
+              "dyn": false,
+              "before_fps": 15372.6,
+              "after_fps": 18019.2,
+              "ratio": 1.1722,
+              "regress_pct": -17.22,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 64,
+              "dyn": true,
+              "before_fps": 15192.0,
+              "after_fps": 23181.9,
+              "ratio": 1.5259,
+              "regress_pct": -52.59,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 23487.1,
+              "after_fps": 28552.0,
+              "ratio": 1.2156,
+              "regress_pct": -21.56,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 64,
+              "dyn": true,
+              "before_fps": 7379.5,
+              "after_fps": 12472.7,
+              "ratio": 1.6902,
+              "regress_pct": -69.02,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 11141.7,
+              "after_fps": 14141.5,
+              "ratio": 1.2692,
+              "regress_pct": -26.92,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 4096,
+              "dyn": true,
+              "before_fps": 11493.0,
+              "after_fps": 14366.6,
+              "ratio": 1.25,
+              "regress_pct": -25.0,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 1792440.5,
+              "after_fps": 1808630.8,
+              "ratio": 1.009,
+              "regress_pct": -0.9,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 754760.6,
+              "after_fps": 766261.3,
+              "ratio": 1.0152,
+              "regress_pct": -1.52,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 71972.4,
+              "after_fps": 80631.0,
+              "ratio": 1.1203,
+              "regress_pct": -12.03,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 57780.1,
+              "after_fps": 69315.2,
+              "ratio": 1.1996,
+              "regress_pct": -19.96,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "128x128",
+              "N": 4096,
+              "dyn": true,
+              "before_fps": 59445.5,
+              "after_fps": 70607.1,
+              "ratio": 1.1878,
+              "regress_pct": -18.78,
+              "sha_equal": true,
+              "pass": true
+            }
+          ]
+        }
+      },
+      {
+        "gate": "perf_light_no_regression_and_hashes",
+        "pass": true,
+        "detail": {
+          "max_regress_pct": 0.0,
+          "rows": [
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 64,
+              "dyn": false,
+              "before_fps": 33740.9,
+              "after_fps": 53428.8,
+              "ratio": 1.5835,
+              "regress_pct": -58.35,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 50926.8,
+              "after_fps": 59701.2,
+              "ratio": 1.1723,
+              "regress_pct": -17.23,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 8192,
+              "dyn": false,
+              "before_fps": 52741.4,
+              "after_fps": 60195.1,
+              "ratio": 1.1413,
+              "regress_pct": -14.13,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 64,
+              "dyn": false,
+              "before_fps": 13854.4,
+              "after_fps": 22575.0,
+              "ratio": 1.6294,
+              "regress_pct": -62.94,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 20476.5,
+              "after_fps": 23970.9,
+              "ratio": 1.1707,
+              "regress_pct": -17.07,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 4096,
+              "dyn": false,
+              "before_fps": 21008.4,
+              "after_fps": 24075.4,
+              "ratio": 1.146,
+              "regress_pct": -14.6,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 64,
+              "dyn": true,
+              "before_fps": 26644.4,
+              "after_fps": 38907.1,
+              "ratio": 1.4602,
+              "regress_pct": -46.02,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 40175.6,
+              "after_fps": 47035.5,
+              "ratio": 1.1707,
+              "regress_pct": -17.07,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 64,
+              "dyn": true,
+              "before_fps": 11374.2,
+              "after_fps": 17735.1,
+              "ratio": 1.5592,
+              "regress_pct": -55.92,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 16794.8,
+              "after_fps": 20029.7,
+              "ratio": 1.1926,
+              "regress_pct": -19.26,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode B (360 LightField)",
+              "res": "128x128",
+              "N": 4096,
+              "dyn": true,
+              "before_fps": 17211.3,
+              "after_fps": 20183.2,
+              "ratio": 1.1727,
+              "regress_pct": -17.27,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 1776200.0,
+              "after_fps": 1802751.2,
+              "ratio": 1.0149,
+              "regress_pct": -1.49,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": false,
+              "before_fps": 755049.0,
+              "after_fps": 770416.7,
+              "ratio": 1.0204,
+              "regress_pct": -2.04,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "80x80",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 202716.5,
+              "after_fps": 222485.2,
+              "ratio": 1.0975,
+              "regress_pct": -9.75,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "128x128",
+              "N": 1024,
+              "dyn": true,
+              "before_fps": 100568.9,
+              "after_fps": 115050.8,
+              "ratio": 1.144,
+              "regress_pct": -14.4,
+              "sha_equal": true,
+              "pass": true
+            },
+            {
+              "backend": "Mode A (G-Buffer)",
+              "res": "128x128",
+              "N": 4096,
+              "dyn": true,
+              "before_fps": 103898.8,
+              "after_fps": 119055.2,
+              "ratio": 1.1459,
+              "regress_pct": -14.59,
+              "sha_equal": true,
+              "pass": true
+            }
+          ]
+        }
+      },
+      {
+        "gate": "pooled_60_no_regression",
+        "pass": true,
+        "detail": [
+          {
+            "rgbd": true,
+            "before": {
+              "median_ms": 999.800782,
+              "fps_median": 1024.2,
+              "min_ms": 999.590637,
+              "max_ms": 1000.14032,
+              "n_samples": 60
+            },
+            "after": {
+              "median_ms": 581.645691,
+              "fps_median": 1760.5,
+              "min_ms": 581.464783,
+              "max_ms": 581.782776,
+              "n_samples": 60
+            },
+            "ratio": 1.7189,
+            "sha_equal": true,
+            "pass": true
+          },
+          {
+            "rgbd": false,
+            "before": {
+              "median_ms": 1014.865356,
+              "fps_median": 1009.0,
+              "min_ms": 1014.655762,
+              "max_ms": 1015.151489,
+              "n_samples": 60
+            },
+            "after": {
+              "median_ms": 597.483551,
+              "fps_median": 1713.9,
+              "min_ms": 597.32666,
+              "max_ms": 597.681396,
+              "n_samples": 60
+            },
+            "ratio": 1.6986,
+            "sha_equal": true,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "gate": "rl_r0_overlap_no_regression",
+        "pass": true,
+        "detail": [
+          {
+            "metric": "solo_aic_tflops",
+            "before": 315.62,
+            "after": 317.94,
+            "pass": true
+          },
+          {
+            "metric": "solo_aiv_fps",
+            "before": 17194.3,
+            "after": 20148.3,
+            "pass": true
+          },
+          {
+            "metric": "hardware_overlap_efficiency_pct",
+            "before": 85.12,
+            "after": 83.88,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "gate": "author_align_delta_le_2pp",
+        "pass": false,
+        "detail": {
+          "missing_regimes": [],
+          "rows": [
+            {
+              "regime": "no_dr",
+              "suite": "in_domain",
+              "before_pct": 99.74,
+              "after_pct": 99.87,
+              "delta_pp": 0.13,
+              "pass": true
+            },
+            {
+              "regime": "no_dr",
+              "suite": "ood_appearance",
+              "before_pct": 1.56,
+              "after_pct": 1.69,
+              "delta_pp": 0.13,
+              "pass": true
+            },
+            {
+              "regime": "no_dr",
+              "suite": "ood_camera_geom",
+              "before_pct": 52.87,
+              "after_pct": 55.47,
+              "delta_pp": 2.6,
+              "pass": false
+            },
+            {
+              "regime": "no_dr",
+              "suite": "ood_sensor_rgbd",
+              "before_pct": 16.41,
+              "after_pct": 19.79,
+              "delta_pp": 3.38,
+              "pass": false
+            },
+            {
+              "regime": "no_dr",
+              "suite": "ood_full_sim2real",
+              "before_pct": 1.56,
+              "after_pct": 1.56,
+              "delta_pp": 0.0,
+              "pass": true
+            },
+            {
+              "regime": "no_dr",
+              "train_sps_before": 1988.0,
+              "train_sps_after": 2729.3,
+              "pass": true
+            },
+            {
+              "regime": "photo_2d_only",
+              "suite": "in_domain",
+              "before_pct": 100.0,
+              "after_pct": 99.48,
+              "delta_pp": -0.52,
+              "pass": true
+            },
+            {
+              "regime": "photo_2d_only",
+              "suite": "ood_appearance",
+              "before_pct": 0.52,
+              "after_pct": 1.04,
+              "delta_pp": 0.52,
+              "pass": true
+            },
+            {
+              "regime": "photo_2d_only",
+              "suite": "ood_camera_geom",
+              "before_pct": 60.03,
+              "after_pct": 61.33,
+              "delta_pp": 1.3,
+              "pass": true
+            },
+            {
+              "regime": "photo_2d_only",
+              "suite": "ood_sensor_rgbd",
+              "before_pct": 9.76,
+              "after_pct": 19.14,
+              "delta_pp": 9.38,
+              "pass": false
+            },
+            {
+              "regime": "photo_2d_only",
+              "suite": "ood_full_sim2real",
+              "before_pct": 1.3,
+              "after_pct": 1.95,
+              "delta_pp": 0.65,
+              "pass": true
+            },
+            {
+              "regime": "photo_2d_only",
+              "train_sps_before": 1850.7,
+              "train_sps_after": 2453.9,
+              "pass": true
+            },
+            {
+              "regime": "geom_mat_3d_only",
+              "suite": "in_domain",
+              "before_pct": 85.94,
+              "after_pct": 79.82,
+              "delta_pp": -6.12,
+              "pass": false
+            },
+            {
+              "regime": "geom_mat_3d_only",
+              "suite": "ood_appearance",
+              "before_pct": 83.72,
+              "after_pct": 79.82,
+              "delta_pp": -3.9,
+              "pass": false
+            },
+            {
+              "regime": "geom_mat_3d_only",
+              "suite": "ood_camera_geom",
+              "before_pct": 80.21,
+              "after_pct": 73.7,
+              "delta_pp": -6.51,
+              "pass": false
+            },
+            {
+              "regime": "geom_mat_3d_only",
+              "suite": "ood_sensor_rgbd",
+              "before_pct": 4.3,
+              "after_pct": 4.42,
+              "delta_pp": 0.12,
+              "pass": true
+            },
+            {
+              "regime": "geom_mat_3d_only",
+              "suite": "ood_full_sim2real",
+              "before_pct": 2.73,
+              "after_pct": 3.25,
+              "delta_pp": 0.52,
+              "pass": true
+            },
+            {
+              "regime": "geom_mat_3d_only",
+              "train_sps_before": 1749.2,
+              "train_sps_after": 2264.1,
+              "pass": true
+            },
+            {
+              "regime": "full_spatialrt_dr",
+              "suite": "in_domain",
+              "before_pct": 64.97,
+              "after_pct": 68.36,
+              "delta_pp": 3.39,
+              "pass": false
+            },
+            {
+              "regime": "full_spatialrt_dr",
+              "suite": "ood_appearance",
+              "before_pct": 41.27,
+              "after_pct": 60.42,
+              "delta_pp": 19.15,
+              "pass": false
+            },
+            {
+              "regime": "full_spatialrt_dr",
+              "suite": "ood_camera_geom",
+              "before_pct": 54.82,
+              "after_pct": 62.24,
+              "delta_pp": 7.42,
+              "pass": false
+            },
+            {
+              "regime": "full_spatialrt_dr",
+              "suite": "ood_sensor_rgbd",
+              "before_pct": 58.47,
+              "after_pct": 61.46,
+              "delta_pp": 2.99,
+              "pass": false
+            },
+            {
+              "regime": "full_spatialrt_dr",
+              "suite": "ood_full_sim2real",
+              "before_pct": 38.54,
+              "after_pct": 50.0,
+              "delta_pp": 11.46,
+              "pass": false
+            },
+            {
+              "regime": "full_spatialrt_dr",
+              "train_sps_before": 1538.2,
+              "train_sps_after": 1914.6,
+              "pass": true
+            }
+          ]
+        }
+      },
+      {
+        "gate": "ablation_after_all_pass",
+        "pass": false,
+        "detail": {
+          "gates": {
+            "blind_rgbd_lt_2pct": false,
+            "blind_rgb_lt_2pct": true,
+            "shuffled_drop_ge_50pp": true
+          },
+          "results": {
+            "normal": {
+              "success_rate_pct": 89.84,
+              "final_step_success_pct": 84.38,
+              "last5_hold_success_pct": 79.69,
+              "mean_final_err_cm": 2.32
+            },
+            "blind_rgbd": {
+              "success_rate_pct": 3.91,
+              "final_step_success_pct": 0.0,
+              "last5_hold_success_pct": 0.0,
+              "mean_final_err_cm": 23.0
+            },
+            "blind_rgb": {
+              "success_rate_pct": 1.95,
+              "final_step_success_pct": 0.78,
+              "last5_hold_success_pct": 0.78,
+              "mean_final_err_cm": 28.39
+            },
+            "shuffled": {
+              "success_rate_pct": 0.39,
+              "final_step_success_pct": 0.0,
+              "last5_hold_success_pct": 0.0,
+              "mean_final_err_cm": 34.44
+            },
+            "shuffled_drop_pp": 89.45
+          },
+          "before_all_pass": false
+        }
+      },
+      {
+        "gate": "checkpoint_parity_delta_le_2pp",
+        "pass": true,
+        "detail": {
+          "ckpt": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ckpts_baseline/policy_full_spatialrt_dr_seed0.pt",
+          "before_sr": 83.98,
+          "after_sr": 83.98,
+          "delta_pp": 0.0
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage": "unittest",
+      "variant": "both",
+      "status": "ok",
+      "cmd": "python3 -m unittest discover -s tests -v",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/unittest.log",
+      "artifact": "",
+      "elapsed_s": 7.0
+    },
+    {
+      "stage": "env_check",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_env_check.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/env_check.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/env_check.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/env_check.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "smoke",
+      "variant": "baseline",
+      "status": "ok",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_smoke.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/smoke.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/smoke.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/smoke.json",
+      "elapsed_s": 3.0
+    },
+    {
+      "stage": "parity",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_parity.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/parity.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/parity.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/parity.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "func_matrix",
+      "variant": "baseline",
+      "status": "fail",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_func_matrix.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/func_matrix.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 1,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/func_matrix.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/func_matrix.json",
+      "elapsed_s": 13.0
+    },
+    {
+      "stage": "functional_matrix",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_functional_matrix.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/functional_matrix.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/functional_matrix.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/functional_matrix.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "generalization",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_generalization.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/generalization.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/generalization.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/generalization.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "extended",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_extended.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/extended.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/extended.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/extended.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "preview",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_preview.py --out-dir /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/preview --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/preview.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/preview/preview_stats.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "stability",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_stability.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/stability.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/stability.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/stability.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "perf",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_perf.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/perf.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/perf.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/perf.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "perf_light",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_perf.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/perf_light.json --fixture light --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/perf_light.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/perf_light.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "pooled_bench",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_pooled_bench.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/bench_b1024_pooled.json --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/pooled_bench.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/bench_b1024_pooled.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "rl_r0",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_rl_r0.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/rl_r0_concurrency.json --runs 3",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/rl_r0.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/rl_r0_concurrency.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "author_align",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "bash /deeplink/songyzhang/spatialrt/verifier/author_align/run_all.sh /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/author_align.json",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/author_align.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/author_align.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "ablation",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/author_align/run_ablation.py --ckpt /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ckpts_baseline/policy_full_spatialrt_dr_seed0.pt --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0 --num-episodes 256 --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ablation_blind_shuffled.json",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ablation.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ablation_blind_shuffled.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "env_check",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_env_check.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/env_check.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/env_check.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/env_check.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "smoke",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_smoke.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/smoke.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/smoke.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/smoke.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "parity",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_parity.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/parity.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/parity.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/parity.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "func_matrix",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_func_matrix.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/func_matrix.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/func_matrix.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/func_matrix.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "functional_matrix",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_functional_matrix.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/functional_matrix.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/functional_matrix.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/functional_matrix.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "generalization",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_generalization.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/generalization.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/generalization.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/generalization.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "extended",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_extended.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/extended.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/extended.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/extended.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "preview",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_preview.py --out-dir /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/preview --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/preview.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/preview/preview_stats.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "stability",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_stability.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/stability.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/stability.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/stability.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "perf",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_perf.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/perf.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/perf.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/perf.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "perf_light",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_perf.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/perf_light.json --fixture light --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/perf_light.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/perf_light.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "pooled_bench",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_pooled_bench.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/bench_b1024_pooled.json --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/pooled_bench.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/bench_b1024_pooled.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "rl_r0",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/run_rl_r0.py --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/rl_r0_concurrency.json --runs 3",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/rl_r0.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/rl_r0_concurrency.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "author_align",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "bash /deeplink/songyzhang/spatialrt/verifier/author_align/run_all.sh /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/author_align.json",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/author_align.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/author_align.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "ablation",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/author_align/run_ablation.py --ckpt /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/ckpts_current/policy_full_spatialrt_dr_seed0.pt --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0 --num-episodes 256 --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/ablation_blind_shuffled.json",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/ablation.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/ablation_blind_shuffled.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "checkpoint_parity",
+      "variant": "baseline",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/author_align/run_ckpt_eval.py --ckpt /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ckpts_baseline/policy_full_spatialrt_dr_seed0.pt --so /deeplink/songyzhang/spatialrt/verifier/build_baseline/libspatialrt_ascend910b.so --device-id 0 --num-episodes 256 --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/checkpoint_parity.json",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/checkpoint_parity.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/checkpoint_parity.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "checkpoint_parity",
+      "variant": "current",
+      "status": "resume",
+      "cmd": "python3 /deeplink/songyzhang/spatialrt/verifier/author_align/run_ckpt_eval.py --ckpt /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/baseline/ckpts_baseline/policy_full_spatialrt_dr_seed0.pt --so /deeplink/songyzhang/spatialrt/verifier/build_current/libspatialrt_ascend910b.so --device-id 0 --num-episodes 256 --out /deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/checkpoint_parity.json",
+      "rc": 0,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/checkpoint_parity.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/current/checkpoint_parity.json",
+      "elapsed_s": 0.0
+    },
+    {
+      "stage": "compare",
+      "variant": "both",
+      "status": "fail",
+      "cmd": "python3 verifier/compare_reports.py --before baseline --after current --profile complete",
+      "rc": 1,
+      "log": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/compare.log",
+      "artifact": "/deeplink/songyzhang/spatialrt/verifier/results/auditfix_5a2578e/qualification_summary.json",
+      "elapsed_s": 0.0
+    }
+  ]
+}

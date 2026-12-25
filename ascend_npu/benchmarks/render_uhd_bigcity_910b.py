@@ -29,7 +29,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))
 _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
-from spatialrt_ascend import AscendRuntime, NpuBuffer
+from spatialrt_ascend import AscendRuntime, NpuBuffer, pack_probes_rgb_two_plane
 
 
 def decode_packed_jpegs(flat_u8: np.ndarray, offs: np.ndarray) -> np.ndarray:
@@ -572,7 +572,7 @@ def render_uhd_720p_s1024_mode_b(rt: AscendRuntime, cap_npz_path: Path, out_dir:
     d_vlnk = NpuBuffer(rt, mesh["v_link"])
     d_tris = NpuBuffer(rt, mesh["tris"])
     d_ppos = NpuBuffer(rt, ppos_cm)
-    d_prgb = NpuBuffer(rt, probes_rgb_u8)
+    d_prgb = NpuBuffer(rt, np.ascontiguousarray(pack_probes_rgb_two_plane(probes_rgb_u8)))
     d_prad = NpuBuffer(rt, probes_rad_cm)
 
     d_pose = NpuBuffer(rt, shape=(1, mesh["L"], 7), dtype=np.float32)
